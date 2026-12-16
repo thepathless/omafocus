@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "thepathless.omafocus",
+  "name": "OmaFocus Room",
+  "version": "0.1.0",
+  "author": "Suva",
+  "license": "MIT",
+  "description": "Whole-screen focus room for Omarchy: a theme-native Pomodoro timer, deep-work presets and session momentum.",
+  "kinds": [
+    "bar-widget",
+    "overlay"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "barWidget": "BarWidget.qml",
+    "overlay": "FocusOverlay.qml"
+  },
+  "barWidget": {
+    "displayName": "OmaFocus",
+    "description": "Focus timer in the bar that opens the full-screen focus room",
+    "category": "Productivity",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "preset": "classic",
+      "autoStart": false
+    },
+    "schema": [
+      {
+        "key": "preset",
+        "type": "enum",
+        "label": "Session Preset",
+        "options": [
+          "classic",
+          "deep",
+          "exam"
+        ],
+        "defaultValue": "classic",
+        "description": "Starting preset for the focus room."
+      },
+      {
+        "key": "autoStart",
+        "type": "boolean",
+        "label": "Auto-start Next Phase",
+        "defaultValue": false,
+        "description": "Automatically start the next focus or break phase when a timer finishes."
+      }
+    ]
+  },
+  "tags": [
+    "bar",
+    "quickshell",
+    "hyprland"
+  ]
+}
