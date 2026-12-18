@@ -2,22 +2,24 @@
   "schemaVersion": 1,
   "id": "thepathless.omafocus",
   "name": "OmaFocus Room",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Suva",
   "license": "MIT",
-  "description": "Whole-screen focus room for Omarchy: a theme-native Pomodoro timer, deep-work presets and session momentum.",
+  "description": "Whole-screen local focus workspace for Omarchy: Total Timer and Pomodoro, exact stats, nested tasks, habits, offline ambient music, app/site blocking and a hard commitment mode.",
   "kinds": [
+    "service",
     "bar-widget",
     "overlay"
   ],
   "keepLoaded": true,
   "entryPoints": {
+    "service": "Service.qml",
     "barWidget": "BarWidget.qml",
     "overlay": "FocusOverlay.qml"
   },
   "barWidget": {
     "displayName": "OmaFocus",
-    "description": "Focus timer in the bar that opens the full-screen focus room",
+    "description": "Focus timer and room in the bar",
     "category": "Productivity",
     "allowMultiple": false,
     "defaultSection": "right",
@@ -36,7 +38,7 @@
           "exam"
         ],
         "defaultValue": "classic",
-        "description": "Starting preset for the focus room."
+        "description": "Starting Pomodoro preset for the focus room."
       },
       {
         "key": "autoStart",
@@ -50,6 +52,8 @@
   "tags": [
     "bar",
     "quickshell",
-    "hyprland"
+    "hyprland",
+    "focus",
+    "productivity"
   ]
 }

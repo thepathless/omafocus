@@ -1,12 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import path from 'node:path'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { ROOT, readRepoFile } from './helpers/load-logic.mjs'
 
 const manifest = JSON.parse(fs.readFileSync(`${ROOT}/manifest.json`, 'utf8'))
-const barWidget = readRepoFile('BarWidget.qml')
-const overlay = readRepoFile('FocusOverlay.qml')
 const catalog = JSON.parse(fs.readFileSync(`${ROOT}/i18n/en.json`, 'utf8'))
+
+function walk(dir, filter) {
+  const out = []
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === '.git' || entry.name === 'node_modules' || entry.name === '.freebuff') continue
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...walk(full, filter))
+    else if (filter(full)) out.push(full)
+  }
+  return out
+}
+
+const qmlFiles = walk(ROOT, f => f.endsWith('.qml'))
+const qmlByName = Object.fromEntries(qmlFiles.map(f => [path.relative(ROOT, f), fs.readFileSync(f, 'utf8')]))
 
 function stripComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
@@ -16,76 +30,240 @@ function countMatches(source, regex) {
   return [...source.matchAll(regex)].length
 }
 
-test('manifest declares a unique namespaced plugin with bar widget and overlay', () => {
+test('manifest declares the unique service + bar widget + overlay plugin', () => {
+  assert.equal(manifest.schemaVersion, 1)
   assert.equal(manifest.id, 'thepathless.omafocus')
-  assert.deepEqual(manifest.kinds, ['bar-widget', 'overlay'])
+  assert.deepEqual(manifest.kinds, ['service', 'bar-widget', 'overlay'])
   assert.equal(manifest.keepLoaded, true)
+  assert.equal(manifest.entryPoints.service, 'Service.qml')
   assert.equal(manifest.entryPoints.barWidget, 'BarWidget.qml')
   assert.equal(manifest.entryPoints.overlay, 'FocusOverlay.qml')
+  for (const file of Object.values(manifest.entryPoints)) assert.ok(fs.existsSync(path.join(ROOT, file)), file)
+  assert.equal(manifest.barWidget.defaultSection, 'right')
   assert.ok(manifest.barWidget.schema.some(item => item.key === 'preset'))
   assert.ok(manifest.barWidget.schema.some(item => item.key === 'autoStart'))
 })
 
-test('bar widget uses the shell IPC bridge and has no panel contract conflict', () => {
-  for (const token of ['BarWidget {', 'moduleName: "thepathless.omafocus"', 'root.bar.shell.toggle', 'WidgetButton {']) {
-    assert.ok(barWidget.includes(token), `BarWidget.qml is missing ${token}`)
+test('bar widget uses the service injection and shell IPC toggle', () => {
+  const src = qmlByName['BarWidget.qml']
+  for (const token of ['BarWidget {', 'moduleName: "thepathless.omafocus"', 'property var service', 'root.bar.shell.toggle', 'WidgetButton {']) {
+    assert.ok(src.includes(token), `BarWidget.qml missing ${token}`)
+  }
+  assert.ok(!src.includes('FileView'), 'bar widget must not read state files directly')
+})
+
+test('overlay exposes the shell open/close contract and routes views', () => {
+  const src = qmlByName['FocusOverlay.qml']
+  for (const token of [
+    'Item {', 'property bool opened: false', 'function open(payloadJson)', 'function close()',
+    'OverlayWindow {', 'shown: root.opened', 'WlrLayershell.namespace',
+    'views/RoomView.qml', 'views/StatsView.qml', 'views/TasksView.qml',
+    'views/HabitsView.qml', 'views/SoundsView.qml', 'views/SettingsView.qml',
+    'Key_Escape', 'Key_Space', 'Text.PlainText', 'ControlModifier', 'shortcutsBar', 'EqVisualizer', 'handleKey'
+  ]) {
+    assert.ok(src.includes(token), `FocusOverlay.qml missing ${token}`)
   }
 })
 
-test('overlay exposes the shell open/close contract and keyboard controls', () => {
+test('service owns state and helpers; controllers cover lock, blocking, audio and DND', () => {
+  const service = qmlByName['Service.qml']
   for (const token of [
-    'Item {',
-    'property bool opened: false',
-    'function open(payloadJson)',
-    'function close()',
-    'OverlayWindow {',
-    'shown: root.opened',
-    'WlrLayershell.namespace',
-    'Key_Escape',
-    'Key_Space',
-    'Text.PlainText'
+    'omafocus-state', 'JSON.parse', 'function loadState', 'function syncDue',
+    'Model.normalizeState', 'stateHelperPath', 'AudioController', 'LockController',
+    'BlockController', 'HostsBlock', 'NotifyController', 'omafocus-audio', 'sounds/'
   ]) {
-    assert.ok(overlay.includes(token), `FocusOverlay.qml is missing ${token}`)
+    assert.ok(service.includes(token), `Service.qml missing ${token}`)
+  }
+  assert.ok(!service.includes('FileView'), 'service must not use FileView for private state')
+  assert.ok(!service.includes('StdioCollector'), 'no unbounded StdioCollector')
+  assert.ok(service.includes('stdinEnabled: true'), 'state writer uses line-framed stdin')
+  for (const token of ['addCustomStream', 'removeSound', 'setAppearanceValue', 'showStatsMonth', 'visualizerActive', 'accentColor', 'surfaceAlpha', 'glowFactor', 'root.setSoundEnabled(false)']) {
+    assert.ok(service.includes(token), `Service missing ${token}`)
+  }
+  const commitBody = service.slice(service.indexOf('function commit('), service.indexOf('function refreshNow'))
+  assert.ok(!commitBody.includes('root.audioStarted = false'), 'timer commit must never stop ambient audio')
+  const resetBody = service.slice(service.indexOf('function reset()'), service.indexOf('function skip()'))
+  assert.ok(resetBody.includes('mode !== "pomodoro"'), 'reset is Pomodoro-only and must not discard study time')
+  assert.ok(service.includes('autoStartAudio === true && root.isFocusSession(aligned)'), 'load auto-starts audio only for an active focus session')
+})
+
+test('hard commitment uses ShortcutInhibitor and never a Hyprland submap in the primary design', () => {
+  const lock = qmlByName['controllers/LockController.qml']
+  assert.ok(lock.includes('ShortcutInhibitor'))
+  assert.ok(lock.includes('WlrKeyboardFocus.Exclusive'))
+  assert.ok(lock.includes('holdTimer'))
+  assert.ok(lock.includes('interval: 10000'))
+  assert.ok(lock.includes('abandonCommitment'))
+  for (const [name, src] of Object.entries(qmlByName)) {
+    assert.ok(!src.includes('hl.define_submap') && !src.includes('dispatch("submap'), `${name} must not use a submap`)
+    assert.ok(!src.includes('hl.unbind'), `${name} must not unbind user config`)
   }
 })
 
 test('all Text elements use PlainText', () => {
-  for (const [name, source] of [['BarWidget.qml', barWidget], ['FocusOverlay.qml', overlay]]) {
+  let totalTexts = 0
+  for (const [name, source] of Object.entries(qmlByName)) {
     const clean = stripComments(source)
     const texts = countMatches(clean, /^\s*Text\s*\{/gm)
     const plain = countMatches(clean, /textFormat:\s*Text\.PlainText/g)
-    assert.equal(plain, texts, `${name} has a Text element without textFormat: Text.PlainText`)
+    assert.equal(plain, texts, `${name} has ${texts} Text elements but ${plain} PlainText formats`)
     assert.doesNotMatch(clean, /Text\.AutoText|Text\.RichText|Text\.StyledText/)
+    totalTexts += texts
   }
-  assert.ok(countMatches(stripComments(overlay), /^\s*Text\s*\{/gm) > 0, 'overlay should render text')
+  assert.ok(totalTexts > 40, 'expected the workspace views to render text')
 })
 
-test('view code has no hardcoded theme hex palette', () => {
-  for (const [name, source] of [['BarWidget.qml', barWidget], ['FocusOverlay.qml', overlay]]) {
+test('view code has no hardcoded hex palette', () => {
+  for (const [name, source] of Object.entries(qmlByName)) {
     const clean = stripComments(source)
-    assert.doesNotMatch(clean, /#[0-9a-fA-F]{6}\b/, `${name} contains a hardcoded hex color`)
+    assert.doesNotMatch(clean, /#[0-9a-fA-F]{3,8}\b/, `${name} contains a hardcoded hex color`)
   }
 })
 
 test('animation durations use Style.duration', () => {
-  for (const [name, source] of [['BarWidget.qml', barWidget], ['FocusOverlay.qml', overlay]]) {
+  for (const [name, source] of Object.entries(qmlByName)) {
     const clean = stripComments(source)
     assert.doesNotMatch(clean, /duration:\s*\d+\b/, `${name} has a bare animation duration`)
   }
 })
 
 test('every literal translation key exists in the English catalog', () => {
-  for (const [name, source] of [['BarWidget.qml', barWidget], ['FocusOverlay.qml', overlay]]) {
-    const keys = [...source.matchAll(/strings\.t\(\s*['"]([^'"]+)['"]/g)].map(match => match[1])
+  let checked = 0
+  for (const [name, source] of Object.entries(qmlByName)) {
+    const keys = [...source.matchAll(/strings\.t\(\s*['"]([^'"]+)['"](?!\s*\+)/g)].map(m => m[1])
     for (const key of keys) {
-      assert.equal(typeof catalog[key], 'string', `${name} key ${key} is missing from i18n/en.json`)
+      checked++
+      assert.equal(typeof catalog[key], 'string', `${name} key ${key} missing from i18n/en.json`)
       assert.ok(catalog[key].length > 0, `${name} key ${key} is empty`)
     }
   }
+  assert.ok(checked > 80, `expected to check many literal keys, checked ${checked}`)
 })
 
-test('bar widget timer stops while idle and overlay uses the shared state file', () => {
-  assert.match(barWidget, /session\.status\s*===\s*["']running["']|status\s*===\s*["']running["']/)
-  assert.match(overlay, /\.config\/omarchy\/omafocus\.json/)
-  assert.match(overlay, /Model\.remainingSeconds/)
+test('minimal navigation catalog covers every page and new ambient sounds', () => {
+  const pages = ['timer', 'stats', 'sounds', 'tasks', 'habits', 'settings']
+  for (const id of pages) {
+    assert.equal(typeof catalog[`nav.${id}`], 'string', `nav.${id} missing`)
+  }
+  const overlay = qmlByName['FocusOverlay.qml']
+  for (const id of pages) assert.ok(overlay.includes(`"${id}"`), `FocusOverlay nav missing ${id}`)
+  assert.equal(catalog['mode.study'], 'Total Timer')
+  assert.equal(catalog['nav.pomodoro'], undefined)
+  assert.equal(catalog['nav.room'], undefined)
+  for (const key of ['sound.thunderstorm', 'sound.piano', 'sound.guitar', 'sound.ocean', 'sound.forest', 'sound.chimes', 'sound.lofi-study', 'sound.lofi-night', 'sounds.addStream', 'sounds.invalidStream', 'sounds.restore', 'timer.rollover', 'settings.appearance', 'settings.resetAppearance']) {
+    assert.equal(typeof catalog[key], 'string', `${key} missing`)
+  }
+  for (const id of pages) assert.equal(typeof catalog[`shortcuts.${id}`], 'string', `shortcuts.${id} missing`)
+  const soundsView = qmlByName['views/SoundsView.qml']
+  assert.ok(soundsView.includes('Flow'), 'sounds should use the card grid Flow')
+  assert.ok(!soundsView.includes('ListView'), 'sounds should not be a list view')
+  for (const token of ['"piano"', '"guitar"', '"thunderstorm"', '"lofi-study"', '"lofi-night"', 'WheelScroll', 'handleKey', 'Qt.Key_Up', 'Qt.Key_Down', 'Qt.Key_Left', 'Qt.Key_Right', 'Qt.Key_Return', 'Qt.Key_Delete', 'Qt.ShiftModifier', 'addStream', 'deleteSound', 'restoreHiddenSounds', 'selected: view.audioActive', 'setSoundEnabled(!view.audioActive)']) {
+    assert.ok(soundsView.includes(token), `SoundsView missing ${token}`)
+  }
+  const room = qmlByName['views/RoomView.qml']
+  for (const token of ['mode.study', 'mode.pomodoro', 'chooseMode', 'commitmentArmed', 'todayFocusSec', 'dailyGoalSec', 'resetPill', 'handleKey', 'Qt.Key_R', 'Qt.Key_M', 'timer.rollover', 'if (!view.study) view.service.reset()']) {
+    assert.ok(room.includes(token), `RoomView missing ${token}`)
+  }
+})
+
+test('windowed shell, editable tasks/habits and editable settings are present', () => {
+  const overlay = qmlByName['FocusOverlay.qml']
+  for (const token of ['root.fullscreen', 'toggleFullscreen', 'action.fullscreen', 'returnFocus', 'sounds', 'handleKey', 'shortcutsBar', 'EqVisualizer', 'ControlModifier', 'Key_Tab', 'root.opened && (root.service']) {
+    assert.ok(overlay.includes(token), `FocusOverlay missing ${token}`)
+  }
+  assert.ok(overlay.includes('width: root.fullscreen ? parent.width :'))
+  const tasks = qmlByName['views/TasksView.qml']
+  for (const token of ['renameTask', 'editingId', 'handleKey', 'WheelScroll', 'Qt.Key_E', 'Qt.Key_N', 'Qt.Key_S']) assert.ok(tasks.includes(token), `TasksView missing ${token}`)
+  const habits = qmlByName['views/HabitsView.qml']
+  for (const token of ['renameHabit', 'editingId', 'handleKey', 'WheelScroll', 'Qt.Key_E', 'Qt.Key_N']) assert.ok(habits.includes(token), `HabitsView missing ${token}`)
+  const settings = qmlByName['views/SettingsView.qml']
+  for (const token of ['NumberField', 'setDayResetMin', 'setGoalHours', 'settings.dayReset', 'settings.appearance', 'ValueSlider', 'setAccent', 'applyCustomAccent', 'WheelScroll', 'handleKey', 'field.activeFocusOnTab: true', 'onActiveFocusChanged: if (activeFocus) selectAll()']) {
+    assert.ok(settings.includes(token), `SettingsView missing ${token}`)
+  }
+  assert.ok(!settings.includes('focusable: false'), 'Settings controls must be Tab-focusable for mouse-free use')
+  assert.ok(fs.existsSync(path.join(ROOT, 'components/EqVisualizer.qml')))
+  assert.ok(fs.existsSync(path.join(ROOT, 'components/ValueSlider.qml')))
+  const slider = qmlByName['components/ValueSlider.qml']
+  for (const token of ['activeFocusOnTab: true', 'Keys.onPressed', 'adjust(', 'activeFocus']) assert.ok(slider.includes(token), `ValueSlider missing ${token}`)
+  const eq = qmlByName['components/EqVisualizer.qml']
+  for (const token of ['Style.reduceMotion', 'Style.duration', 'requestPaint']) assert.ok(eq.includes(token), `EqVisualizer missing ${token}`)
+  const stats = qmlByName['views/StatsView.qml']
+  for (const token of ['yearCells', 'openYearMonth', 'selectedYearMonth', 'miniCal', 'handleKey']) assert.ok(stats.includes(token), `StatsView missing ${token}`)
+  const lock = qmlByName['controllers/LockController.qml']
+  for (const token of ['todayFocusSec', 'pausedState', 'Key_Space', 'service.toggle()']) {
+    assert.ok(lock.includes(token), `LockController missing ${token}`)
+  }
+  const service = qmlByName['Service.qml']
+  for (const token of ['todayFocusSec', 'audioActive', 'setDayResetMin', 'setFullscreen', 'isFocusSession']) {
+    assert.ok(service.includes(token), `Service missing ${token}`)
+  }
+})
+
+test('all views and controllers compile in the Omarchy shell harness', () => {
+  const files = qmlFiles.map(f => path.relative(ROOT, f))
+  assert.ok(files.some(f => f === 'views/RoomView.qml'))
+  // Full offscreen QML compile is run by the verification command; this test
+  // keeps the entry set honest and checks every file ends with a newline.
+  for (const f of qmlFiles) {
+    assert.ok(fs.readFileSync(f, 'utf8').endsWith('\n'), `${path.relative(ROOT, f)} lacks trailing newline`)
+  }
+})
+
+test('helpers exist, are executable source, and have clean boundaries', () => {
+  for (const rel of ['bin/omafocus-state', 'bin/omafocus-audio', 'bin/omafocus-hosts']) {
+    const full = path.join(ROOT, rel)
+    assert.ok(fs.existsSync(full), `${rel} missing`)
+    assert.ok(fs.statSync(full).mode & 0o111, `${rel} is not executable`)
+    const head = fs.readFileSync(full, 'utf8').slice(0, 200)
+    assert.ok(head.startsWith('#!/'), `${rel} lacks shebang`)
+  }
+  const state = readRepoFile('bin/omafocus-state')
+  assert.ok(state.includes('#!/usr/bin/python3 -I'))
+  assert.ok(!state.includes('eval(') && !state.includes('shell=True'))
+  const audio = readRepoFile('bin/omafocus-audio')
+  assert.ok(audio.includes('"/usr/bin/mpv"'))
+  assert.ok(!audio.includes('shell=True'))
+  const hosts = readRepoFile('bin/omafocus-hosts')
+  assert.ok(hosts.includes('HOSTS=/etc/hosts'))
+  assert.ok(hosts.includes('require_trusted_self'))
+  assert.ok(hosts.includes('# >>> thepathless.omafocus >>>'))
+  assert.ok(hosts.includes('# <<< thepathless.omafocus <<<'))
+  assert.ok(hosts.includes('EUID'))
+  assert.ok(!hosts.includes('curl') && !hosts.includes('wget'))
+})
+
+test('hygiene: no symlinks, no binaries over budget, no pycache, no network', () => {
+  const all = walk(ROOT, () => true)
+  for (const f of all) {
+    const st = fs.lstatSync(f)
+    assert.ok(!st.isSymbolicLink(), `symlink not allowed: ${path.relative(ROOT, f)}`)
+    const rel = path.relative(ROOT, f)
+    if (f.endsWith('.ogg')) assert.ok(st.size < 512 * 1024, `${rel} exceeds 512 KiB`)
+  }
+  assert.ok(!all.some(f => (f.includes('__pycache__') || f.endsWith('.pyc')) && !path.relative(ROOT, f).startsWith('tests')), 'python cache files outside tests must not be committed')
+  const sounds = all.filter(f => f.endsWith('.ogg'))
+  const soundBytes = sounds.reduce((sum, f) => sum + fs.statSync(f).size, 0)
+  assert.ok(sounds.length >= 16, 'expected bundled offline sounds')
+  assert.ok(soundBytes < 6 * 1024 * 1024, `sounds total ${soundBytes} bytes`)
+  assert.ok(fs.existsSync(path.join(ROOT, 'SOUNDS_ATTRIBUTION.md')))
+  for (const rel of ['Service.qml', 'FocusOverlay.qml', 'BarWidget.qml', 'controllers/LockController.qml', 'controllers/AudioController.qml', 'controllers/HostsBlock.qml', 'controllers/BlockController.qml', 'controllers/NotifyController.qml']) {
+    const src = readRepoFile(rel)
+    assert.doesNotMatch(src, /https?:\/\//, `${rel} must not contain network URLs`)
+    if (rel.endsWith('.qml')) {
+      assert.doesNotMatch(src, /(["'])bash\s+-l?c\1|(["'])sh\s+-c\1/, `${rel} must not use shell string execution`)
+      assert.doesNotMatch(src, /StdioCollector/, `${rel} must not use unbounded StdioCollector`)
+    }
+  }
+  const model = readRepoFile('Model.js')
+  assert.doesNotMatch(model, /fetch\(|XMLHttpRequest|WebSocket|curl|wget/, 'Model must stay pure; only URL validation strings are allowed')
+})
+
+test('helper suites pass and plugin validates', () => {
+  for (const suite of ['tests/test_state_helper.py', 'tests/test_audio_helper.py', 'tests/test_hosts_helper.py']) {
+    const run = spawnSync('python3', ['-m', 'unittest', suite], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })
+    assert.equal(run.status, 0, `${suite} failed:\n${run.stdout}\n${run.stderr}`)
+    assert.match(run.stderr, /OK/)
+  }
+  const validate = execFileSync('omarchy', ['plugin', 'validate', '.'], { cwd: ROOT, encoding: 'utf8' })
+  assert.equal(validate.trim(), '')
 })

@@ -17,3 +17,138 @@
 - Artifacts: https://github.com/thepathless/omafocus, tag `v0.1.0`, https://github.com/thepathless/omafocus/releases/tag/v0.1.0
 - Result: Clean clone passes 24 tests and `omarchy plugin validate`; installed copy refreshed at `~/.config/omarchy/plugins/thepathless.omafocus` and shell plugins reloaded.
 - Supersedes: none
+
+## 2026-12-16 — Memo intent update and feature research
+
+- Request: User gave a concrete picture of the plugin: Flow-inspired full-screen room, click icon opens full screen, Space starts a timer, exact study time, Pomodoro option, and commitment mode with no exit until the timer ends; asked for deep research from GitHub, Reddit and the Omarchy Marketplace.
+- Decision: Rewrote the draft memo to the new intent and kept status draft pending approval. Research found 44 focus/study/timer plugins in a sample of 59 Omarchy marketplace candidate repos (~30 Pomodoro timers); basic timers are saturated, so differentiate on room-first UX, exact study session logging, Pomodoro + open-ended/Flowtime modes, and app-level commitment mode (no pause/skip/exit, hold-to-abandon, optional DND and full-screen break). Keep app/site blocking, cloud sync, audio and task management out of scope; no root/OS-lock hacks.
+- Phase: memo (draft)
+- Artifacts: docs/project/memo.md, docs/project/research.md
+- Result: Research dossier recorded with sources; memo draft awaiting user approval before any PoC or product code.
+- Supersedes: none
+
+## 2026-12-16 — Scope expanded to Flow-style workspace and hard commitment
+
+- Request: User wants week/month/year stats, app/site blocking, ambient audio, task manager and habits, and a real OS-level commitment mode, referring to https://github.com/thepathless/flow.
+- Decision: Updated draft memo to the expanded Flow-inspired all-in-one focus workspace intent; kept status draft pending approval. Researched thepathless/flow feature inventory, Hyprland 0.57 Lua submap + hyprctl eval primitives, Focus Must's multi-monitor overlay/window guard, Bottelet's root-owned hosts helper, and xshubhamg/omafocus's bundled offline audio approach. Proposed delivery order starts with a PoC for hard lock and site-block lifecycle because those are the riskiest assumptions.
+- Phase: memo (draft)
+- Artifacts: docs/project/memo.md, docs/project/research.md
+- Result: Expanded intent and technical feasibility recorded; no product code changed; awaiting memo approval and hard-lock escape-chat preference.
+- Supersedes: none (expands the earlier 2026-12-16 research entry)
+
+## 2026-12-16 — Clarified scope and architecture research
+
+- Request: User clarified thepathless/flow is just an earlier project, not a template; wants the ultimate plugin covering everything, 10s hold-to-abandon, minimal dependencies, maintainable/deep implementation, and an architecture plan after deep research.
+- Decision: Updated draft memo with 10s abandon and clean-room wording. Researched Omarchy plugin validator/service loading, marketplace security rules, Hyprland submap/overlay primitives, state-store patterns, audio options, and site-block helper design. Wrote a recommended architecture proposal under docs/superpowers/specs.
+- Phase: memo (draft) → architecture proposal
+- Artifacts: docs/project/memo.md, docs/project/research.md, docs/superpowers/specs/2026-12-16-omafocus-workspace-design.md
+- Result: Architecture plan ready for user approval; no product code changed.
+- Supersedes: none (refines earlier 2026-12-16 entries)
+
+## 2026-12-16 — Memo and architecture audit
+
+- Request: Audit the memo and architecture against GitHub, Stack Overflow, Reddit and other technical sources because the user is not a programmer.
+- Decision: Verified Omarchy service injection/validator, Quickshell Process/Wayland types, Hyprland source behavior, marketplace security baseline, and external sources. Replaced the submap-based primary lock with Quickshell ShortcutInhibitor + exclusive shields because the live config has a universal bind (SUPER+SPACE omacast) and subtrees can trap the keyboard; switched audio plan to out-of-process mpv helper due Quickshell audio SIGSEGV risk (#1242); required line-framed state helper stdin; tightened site-blocking limits and pkexec timeout; corrected audio-asset scanner rationale and QML property typo. Memo wording scoped to "within Hyprland".
+- Phase: audit (memo draft / architecture proposal)
+- Artifacts: docs/project/audit-2026-12-16.md, docs/project/memo.md, docs/superpowers/specs/2026-12-16-omafocus-workspace-design.md
+- Result: Audit report written with evidence and links; docs corrected; no product code changed; memo still draft awaiting approval.
+- Supersedes: none
+
+## 2026-12-16 — PoC and v0.2 workspace implementation
+
+- Request: Approved all four defaults and memo/architecture; start the PoC and build the workspace.
+- Decision: Marked memo approved. PoC verified line-framed Process stdin (`POC_STDIN_EXIT 0`, `ok:42`), mpv spawn/stop, Quickshell QtMultimedia import (`QS_QTMM_OK`; later rejected for primary audio due crash isolation) and `ShortcutInhibitor` type resolution (`QS_INHIBIT_OK`); live shield activation deferred while user is active at the desktop. Implemented single `Service.qml` owner, pure `Model.js` v2 (19 tests), `barWidget`/`overlay`/views, controllers (Notify/Lock/Block/Hosts/Audio), and helpers `omafocus-state` (13 tests), `omafocus-audio` (15 tests, 8 attributed OGG loops), `omafocus-hosts` (13 tests).
+- Phase: memo approved → PoC → harden
+- Artifacts: `Service.qml`, `Model.js`, `BarWidget.qml`, `FocusOverlay.qml`, `controllers/`, `views/`, `bin/`, `sounds/`, `tests/`, `README.md`, `AGENTS.md`, `docs/project/hardening.md`
+- Result: `node --test tests/model.test.mjs tests/qa.test.mjs` 33/33 pass; helper suites 41 tests pass; `omarchy plugin validate .` exit 0; `omarchy agent look plugin .` rendered 27x26; offscreen preview rendered all 6 views; isolated runtime harness loaded/migrated/loaded state, persisted study session, verified DND query/set/restore with fake omarchy-shell, and no stray helpers. Live lock/DND/app/site activation rows in hardening.md remain red pending a controlled user-away check.
+- Supersedes: none
+
+## 2026-12-16 — PoC evidence and pre-review hardening
+
+- Request: Continue verification and harden the implementation.
+- Decision: Added headless Sway PoC using Quickshell `ShortcutInhibitor` on an exclusive-keyboard overlay surface with `wtype` sending SUPER+SPACE: with inhibitor off the test bind fired (`binds=FIRED`); with inhibitor on the same shortcut was suppressed (`binds=none`) while `POC_INHIBITOR_ACTIVE true` was reported. Switched the site helper install path to `/usr/local/bin/omafocus-hosts` because `/usr/local/libexec` does not exist on this Omarchy install. Added failure backoff for DND/audio controllers, fixed break-overlay dismissal/restart on status change, armed-idle vs running lock state, site grep race, sound-volume double state assignment, and pure Hyprland openwindow parsing tests (total 33 JS tests + 41 Python tests).
+- Phase: harden
+- Artifacts: `Service.qml`, `controllers/`, `Model.js`, `tests/model.test.mjs`, `README.md`, `AGENTS.md`, `docs/project/hardening.md`
+- Result: All automated checks green; marker path corrected; live Hyprland shield activation and real DND/app/site toggles remain pending a controlled user-away test.
+- Supersedes: none
+
+## 2026-12-16 — Independent review fixes
+
+- Request: Apply findings from two independent read-only reviews (review and review-free).
+- Decision: Fixed timer credit caps at target/due time (late wake/suspend no longer credits hours or wrong days), added persisted DND hold/recovery with bounded retry backoff, made DND restore retry on failures, removed undeclared `focusOverlayOpen`, expanded app/site blocking to persist through pause via `isFocusBlocking`, fixed existing blocked-app hiding during commitment, lazy audio helper start and overlay-close disarm of idle commitment, paused-state gating for mode/preset/target, cancel hold-Esc on focus/keyboard loss, compact one-line state helper reads for pretty-printed files, quoted site install command, accurate README claims, and removed tracked `AGENTS.md` from the installable tree (ignored locally; technical facts mirrored to `docs/project/technical.md`).
+- Phase: harden
+- Artifacts: `Service.qml`, `Model.js`, `controllers/`, `views/`, `bin/omafocus-state`, `tests/model.test.mjs`, `tests/test_state_helper.py`, `README.md`, `AGENTS.md` (local ignored), `docs/project/technical.md`, `.gitignore`
+- Result: 38 JS tests + 42 Python tests pass; offscreen QML compile clean; runtime harness verified DND normal and crash-hold restore with fake omarchy-shell; live Hyprland lock and real DND/app/site toggles remain pending user-away test.
+- Supersedes: none
+
+## 2026-12-16 — Installed and final verification
+
+- Request: Finish the approved implementation and make it usable on the installed plugin.
+- Decision: Synced the repository (minus local-only AGENTS.md) to `~/.config/omarchy/plugins/thepathless.omafocus`, reloaded plugins, and validated the installed copy.
+- Phase: harden
+- Artifacts: installed plugin directory; `docs/project/hardening.md`
+- Result: 38 JS tests and 42 Python tests pass; `omarchy plugin validate .` exit 0; installed plugin enabled with kinds `service,bar-widget,overlay`; bar preview 27x26; live lock and live blocking/DND rows remain red pending a controlled user-away test.
+- Supersedes: none
+
+## 2026-12-16 — Live test feedback: Total Timer main page and clearer pages
+
+- Request: After the first live desktop test, make Space start a timer from zero that tracks exact study time, make this Total Timer the main page, add a separate Pomodoro page that also tracks time, and organize Stats, Ambient Music and the other tools so a new user understands everything the plugin can do.
+- Decision: Keep one Service/Model owner, rename the page model to `timer` (default), `pomodoro`, `stats`, `sounds`, `tasks`, `habits`, `settings` with legacy `room` mapped to `timer`. Total Timer is study mode at 0s count-up with Start/Pause, Finish & save, optional target and commitment; Pomodoro is a separate page with presets, breaks, auto-start, cycle dots and commitment. Make Timer/Pomodoro nav clicks switch mode when idle, and let an active session own its focus page. Replace the tiny top tabs with a labeled sidebar, page title/subtitle descriptions, and clearer controls/hints. Updated README, manifest description, i18n and preview image; extended model/QA tests.
+- Phase: harden
+- Artifacts: `Model.js`, `Service.qml`, `FocusOverlay.qml`, `views/RoomView.qml`, other views, `i18n/en.json`, `tests/model.test.mjs`, `tests/qa.test.mjs`, `README.md`, `preview.png`
+- Result: Live desktop showed the old v0.1 overlay still in shell memory despite `reloadPlugins`; after syncing and `omarchy-restart-shell`, live screenshot confirmed the new sidebar with Total Timer active, 00:00 clock, clear page description and controls. Offscreen preview renders all views and overlay layout; fresh isolated runtime harness verified default timer 0s, Space start/count-up, Finish saves to Stats, Pomodoro page switch/total 1500s, active-session page lock, reset and page routing with no save errors.
+- Supersedes: none
+
+## 2026-12-18 — Minimal redesign, flexible commitment and 14 ambient loops
+
+- Request: Redesign the boring UI to be very minimal; make Total Timer the default with Pomodoro as an option inside it; Space should always start/stop the timer; make commitment flexible rather than requiring a set timer; replace the weak rain and add thunderstorm, guitar, piano and many more open-source ambient sounds; redo the month/year stats visualisation that wasted space.
+- Decision: Replace the boxed sidebar/pages with a minimal top nav (Timer, Stats, Ambient, Tasks, Habits, Settings) and a single timer page: big clock, Total Timer/Pomodoro mode switch, compact presets in Pomodoro mode, and one commitment pill. Global Space/clock click starts/stops; Total Timer stop credits and resets via `Model.finishStudy` with a saved notice; Pomodoro Space pauses/resumes. Remove separate Pomodoro page and legacy mode-by-page routing (`pomodoro` view maps to `timer`). Make commitment flexible: `Model.setCommitment` allows open-ended study (`totalSec == 0`) and arming while running; disarm only when not running; `LockController` shows elapsed for study; hold Esc 10s abandons and credits. Rebuilt Stats with goal/streak cards, recent sessions, full-width week bars, large month heatmap + summary/top days, and 4x3 year cards. Rebuilt Ambient as a responsive card grid with drag volume bars and 14 loops; replaced rain with CC0 rainstorm and added CC0 thunderstorm, ocean, forest, wind chimes, Chopin piano and classical guitar from longquiet and meditation-sounds, with attribution updated. Updated tests, README, preview and technical notes.
+- Phase: harden
+- Artifacts: `FocusOverlay.qml`, `views/RoomView.qml`, `views/StatsView.qml`, `views/SoundsView.qml`, `views/TasksView.qml`, `views/HabitsView.qml`, `views/SettingsView.qml`, `Service.qml`, `Model.js`, `controllers/LockController.qml`, `sounds/`, `SOUNDS_ATTRIBUTION.md`, `i18n/en.json`, `tests/`, `README.md`, `preview.png`, `docs/project/technical.md`, `docs/project/hardening.md`
+- Result: 41 JS tests (27 model + 14 QA) and 42 Python tests pass; plugin validates; 14 sound files under 512 KiB (~4.3 MiB total); offscreen previews render all views and full overlay at 1280x800; isolated runtime harness verified default Total Timer 00:00, Space start, stop-and-save with Stats credit and notice, Pomodoro mode/pause/resume/reset, idle arm/disarm. Live install sync/restart and user live test next; live locked shield/DND/app/site rows remain red.
+- Supersedes: none
+
+## 2026-12-18 — Minimal redesign installed and verified live
+
+- Request: Apply the minimal redesign, flexible commitment and new ambient sounds to the installed plugin and verify the live desktop surface.
+- Decision: Synced the workspace (minus local AGENTS.md) to `~/.config/omarchy/plugins/thepathless.omafocus`, validated it, restarted the shell because the previous keepLoaded overlay still held older QML, opened the room, and captured the live screen.
+- Phase: harden
+- Artifacts: installed plugin copy; `docs/project/hardening.md`; `/tmp/opencode/live-redesign.png`
+- Result: Live desktop shows the new minimal top nav (Timer, Stats, Ambient, Tasks, Habits, Settings), Total Timer active at 00:00 with mode switch and small Commitment pill; no omafocus QML errors (only the shell's OverlayWindow scaleReady binding warning). Offscreen previews cover timer/Pomodoro, day/week/month/year stats, 14-card Ambient grid, tasks, habits, settings; all new sounds decode cleanly and mpv --ao=null plays each new loop; 41 JS tests + 42 Python tests pass; validate ok. Live Space/stop-save, audio playback, and flexible commitment lock still for the user to exercise.
+- Supersedes: none
+
+## 2026-12-18 — Equal loudness, keyboard sound list, editable data, windowed card and logged commitment pause
+
+- Request: Fix different ambient volumes and thunderstorm; restore the list view and add arrow-key volume control; make tasks/habits editable; make daily goal editable and verify all Settings toggles; switch from forced full screen to a large card with a full-screen button; show today's study total with a user-editable reset time; allow pausing Total Timer/Pomodoro in commitment without losing logged hours; research open-source references and test everything.
+- Decision: Measured and iteratively normalised all 14 loops to -21 LUFS (peak-limited, 4.0 MiB total, clean OGG timestamps); rebuilt Sounds as a keyboard list (`←/→` select, `↑/↓` volume ±5, `Enter` toggle, explicit toggle button and drag slider, audio error line) and verified thunderstorm through omafocus-audio + mpv `--ao=null`. Added inline Edit/Save/Cancel to tasks and habits. Added editable hour/minute NumberFields for daily goal and `settings.dayResetMin`; implemented logical-day date/splitting/stats/habits and `Model.liveTodaySeconds`, showing today's study total on the Total Timer with daily-goal ring and keeping the total after stop. Added persisted `ui.fullscreen` with a centered 1120×760 card by default and Full screen/Exit full screen button. Reworked commitment: arm before or mid-run, open-ended allowed; once started, Space pauses/saves study (credits session, keeps lock active) or pauses/resumes Pomodoro; lock screen shows today's total/PAUSED/FOCUSING; hold Esc credits active time as abandoned; disarming only before start. Fixed audio auto-start on focus entry (not shell load), Stop all state and chime/notify coupling. Wrote `research-2026-12-18.md` with GitHub references and audit.
+- Phase: harden
+- Artifacts: `Model.js`, `Service.qml`, `controllers/LockController.qml`, `controllers/AudioController.qml`, `views/RoomView.qml`, `views/SoundsView.qml`, `views/StatsView.qml`, `views/TasksView.qml`, `views/HabitsView.qml`, `views/SettingsView.qml`, `sounds/`, `SOUNDS_ATTRIBUTION.md`, `i18n/en.json`, `tests/model.test.mjs`, `tests/qa.test.mjs`, `README.md`, `preview.png`, `docs/project/research-2026-12-18.md`, `docs/project/technical.md`, `docs/project/hardening.md`
+- Result: 43 JS tests (28 model + 15 QA) + 42 Python tests pass; plugin validates; loudness all -20.8..-21.2 LUFS; behavior harness verified renameTask/renameHabit, sound arrow volume/selection/Enter and settings field setters; live-Hyprland runtime verified DND on/restore, notification toggle, auto audio focus transitions, stop all, task/habit rename, blocked app/domain state, running app extraction; real DND CLI query/set/restore verified; headless Sway runtime verified break overlay, lock running/paused visuals, commitment pause/save/abandon logging for study and Pomodoro. Site helper remains uninstalled (passwordless sudo inactive) and destructive live app-hide not run.
+- Supersedes: none
+
+## 2026-12-18 — Redesign round 2 installed and verified live
+
+- Request: Install the equal-loudness/list/keyboard sounds, editable data, windowed card/full-screen button, daily-total timer and logged commitment-pause round and check the live desktop.
+- Decision: Synced the installed copy, validated it, restarted the shell for the updated keepLoaded overlay, opened the card and captured the live screen.
+- Phase: harden
+- Artifacts: installed plugin copy; `/tmp/opencode/live-final.png`; `docs/project/hardening.md`
+- Result: Live desktop now shows the centered windowed card (no forced full screen) with Timer/Stats/Ambient/Tasks/Habits/Settings nav, Full screen and Hide buttons, and the persisted Pomodoro session (paused, 24:52) with preset chips and Commitment pill; no omafocus QML errors beyond the shared OverlayWindow scaleReady warning. Prior paused Pomodoro from the user's old test state is intentionally preserved; R resets it before switching to Total Timer. Fullscreen preview and all views verified offscreen; 43 JS + 42 Python tests pass; validate ok.
+- Supersedes: none
+
+## 2026-12-19 — Ambient card grid, YouTube streams, appearance/visualizer and full keyboard polish
+
+- Request: Preserve the user's existing tasks/habits/sessions; bring back the ambient card-grid UI with good keyboard controls fixed so arrows select and Shift/± adjust volume, and show shortcut hints at the bottom of the plugin; replace thunderstorm with one that sounds right; add lofi study music, arbitrary YouTube live/video links and sound deletion; add mini-month heatmaps inside each Year month tile; keep timer and ambient audio fully independent; add a Pomodoro Reset control; add a windowed/large card with full-screen toggle; add Appearance settings (accent, glow, opacity, intensity, visualizer) following the Omarchy theme; add an optional EQ/cover visualizer during timer/commitment; make scrolling faster for trackpads; research other focus/habit/ambient apps (closed and open source) and apply findings; test everything in real use cases, install, commit and push.
+- Decision: Rebuilt Sounds as a responsive card grid with stable order, per-card toggle/drag volume/delete, restore-removed for built-ins, up to 8 canonical YouTube stream links played by `mpv --ytdl=yes --ytdl-format=bestaudio/best`; added `lofi-study`/`lofi-night` CC0 loops and replaced `thunderstorm.ogg` with Blanket's CC BY storm sample re-cut to 23.5 s with crossfade (all 16 loops -21 LUFS, 4.5 MiB). Decoupled audio in `Service` (`audioStarted` set only by audio controls or focus-entry auto-start, never by timer pause/stop; `stopAllAudio` sets Sound off; Sounds header toggles against `audioActive`); stream volume changes use mpv JSON IPC instead of restarting the stream. Added `settings.appearance` + `SettingsView` Appearance controls + `ValueSlider` + `EqVisualizer` behind the room/lock (respects reduced motion, low FPS, only while open/running or committed), and `Service.accentColor`/`glowFactor`/`surfaceAlpha`/`eqIntensity`/`visualizerActive`. Added Year `yearMonths` mini calendar data + `Service.showStatsMonth`/keyboard open. Added Pomodoro Reset pill and `Service.reset()` Pomodoro-only guard; added visible `Day resets at HH:MM` on Total Timer. Added per-page shortcut footer, mouse-free Settings via Tab-focusable buttons/fields/sliders and card-level fallback keys, task subtask `S` shortcut. Switched every scrollable view to Omarchy's `WheelScroll` (3× touchpad factor). Researched closed apps (Flow, Forest, Opal, Endel, Brain.fm, TickTick, Todoist, Things, Structured, Streaks, Productive, Rise) and open-source issues/PRs, saved as `docs/project/research-2026-12-19.md`.
+- Phase: harden
+- Artifacts: `Service.qml`, `Model.js`, `FocusOverlay.qml`, `views/*.qml`, `components/EqVisualizer.qml`, `components/ValueSlider.qml`, `bin/omafocus-audio`, `controllers/LockController.qml`, `controllers/AudioController.qml`, `sounds/`, `SOUNDS_ATTRIBUTION.md`, `i18n/en.json`, `tests/`, `README.md`, `preview.png`, `docs/project/technical.md`, `docs/project/hardening.md`, `docs/project/research-2026-12-19.md`, `docs/project/memo.md`
+- Result: 46 JS tests (31 model + 15 QA) and 46 Python tests (14 state + 19 audio + 13 hosts) pass; plugin validates; bar renders 27x26; previews render all views and windowed/fullscreen overlay with no QML errors; real headless Sway key test verified Settings Tab/Enter/Space/arrow/spinner controls; behavior harness verified SoundsView row arrows/Shift volume/Enter/Delete/A/addStream; runtime harness verified appearance, streams, hide/restore, audio decoupling, Stop all, month open, Pomodoro reset, and preserved 4 tasks/2 habits/10 sessions (file 0600); real mpv IPC volume 20→70 success and yt-dlp+mpv stream smoke rc 0; all 16 loops measured -20.8..-21.2 LUFS and thunderstorm has no >1.2 s gap. Live commitment/DND/app/site destructive tests and listening by ear remain for the user.
+- Supersedes: none
+
+## 2026-12-19 — Polish round installed and verified live
+
+- Request: Apply the completed polish build to the installed Omarchy plugin without touching the user's live tasks, habits or sessions, and verify the live overlay.
+- Decision: Synced the repo (minus local AGENTS.md) to `~/.config/omarchy/plugins/thepathless.omafocus`, validated it, restarted the Omarchy shell because the keepLoaded overlay holds old component trees, opened the room via shell IPC, captured a live screenshot, then closed the room.
+- Phase: harden
+- Artifacts: installed plugin copy; `/tmp/opencode/live-omafocus-final.png`; `docs/project/hardening.md`
+- Result: Installed validation returned rc 0; shell restarted cleanly (fresh quickshell PID 243735); live overlay layer namespace `thepathless-omafocus` appeared; screenshot shows the existing 4 tasks (FMT-3, FMT-4, psyche, antipsychotics), new top nav, Today 21s and the new bottom shortcut hints including `S Subtask`. Live state after open/close still has 4 tasks, 2 habits, 10 sessions and view `tasks`; no stray omafocus-audio/mpv processes. Full details and remaining live-only checks (commitment lock against user's session, DND/app/site on live focus, listening by ear) are in `docs/project/hardening.md`.
+- Supersedes: none

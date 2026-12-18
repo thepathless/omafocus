@@ -1,0 +1,929 @@
+import QtQuick
+import Quickshell
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+import "../Model.js" as Model
+import "../components"
+
+Item {
+  id: view
+  property var service: null
+  property var returnFocus: null
+  property string accentError: ""
+  readonly property var state: service && service.state ? service.state : Model.defaultState(Date.now())
+  readonly property var settings: state.settings
+  readonly property bool hostsInstalled: service ? service.hostsInstalled === true : false
+  readonly property bool hostsBusy: service ? service.hostsBusy === true : false
+  readonly property string hostsStatus: service ? String(service.hostsStatus || "") : ""
+  readonly property string hostsError: service ? String(service.hostsError || "") : ""
+  readonly property var runningApps: service && service.runningApps ? service.runningApps : []
+  readonly property var appearance: state.settings && state.settings.appearance ? state.settings.appearance : Model.defaultAppearance()
+  readonly property color accentColor: service && service.accentColor ? service.accentColor : Commons.Color.accent
+  readonly property color dimForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.62)
+  readonly property color panelFill: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.045)
+  readonly property color panelBorder: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.16)
+  function shellQuote(value) {
+    return "'" + String(value || "").replace(/'/g, "'\\''") + "'"
+  }
+  readonly property string installCommand: "sudo install -o root -g root -m 755 "
+    + shellQuote(service ? service.hostsSourcePath : "")
+    + " " + shellQuote(service ? service.hostsInstalledPath : "/usr/local/bin/omafocus-hosts")
+  readonly property string statePathDisplay: {
+    var base = Quickshell.env("XDG_STATE_HOME") || ""
+    if (!base || base.charAt(0) !== "/") base = (Quickshell.env("HOME") || "~") + "/.local/state"
+    return base.replace(/\/$/, "") + "/omafocus/state.json"
+  }
+
+  property var strings: Commons.Translations { directory: Qt.resolvedUrl("../i18n") }
+  property string appDraft: ""
+  property string domainDraft: ""
+
+  function refresh() {
+    if (view.service && view.service.refreshHosts) view.service.refreshHosts()
+  }
+  function setDnd(v) { if (view.service) view.service.setDnd(v) }
+  function setBreakOverlay(v) { if (view.service) view.service.setBreakOverlay(v) }
+  function setNotify(v) { if (view.service) view.service.setNotify(v) }
+  function setAutoStartAudio(v) { if (view.service) view.service.setAutoStartAudio(v) }
+  function setDailyGoal(sec) { if (view.service) view.service.setDailyGoal(sec) }
+  function setGoalHours(v) {
+    if (!view.service) return
+    var minutes = Math.floor((view.settings.dailyGoalSec % 3600) / 60)
+    view.service.setDailyGoal(Math.max(0, Math.floor(v)) * 3600 + minutes * 60)
+  }
+  function setGoalMinutes(v) {
+    if (!view.service) return
+    var hours = Math.floor(view.settings.dailyGoalSec / 3600)
+    view.service.setDailyGoal(hours * 3600 + Math.max(0, Math.min(59, Math.floor(v))) * 60)
+  }
+  function setDayResetHours(v) {
+    if (!view.service) return
+    var minutes = view.settings.dayResetMin % 60
+    view.service.setDayResetMin(Math.max(0, Math.min(23, Math.floor(v))) * 60 + minutes)
+  }
+  function setDayResetMinutes(v) {
+    if (!view.service) return
+    var hours = Math.floor(view.settings.dayResetMin / 60)
+    view.service.setDayResetMin(hours * 60 + Math.max(0, Math.min(59, Math.floor(v))))
+  }
+  function setSiteBlock(v) { if (view.service) view.service.setSiteBlock(v) }
+  function setAccent(role) { if (view.service) view.service.setAppearanceValue("accent", role) }
+  function applyCustomAccent() {
+    var raw = String(customAccentInput.text || "").trim()
+    if (Model.normalizeHexColor(raw) === "") {
+      view.accentError = view.strings.t("settings.accentInvalid")
+      return
+    }
+    view.accentError = ""
+    if (view.service) {
+      view.service.setAppearanceValue("customAccent", raw)
+      view.service.setAppearanceValue("accent", "custom")
+    }
+    if (view.returnFocus) view.returnFocus()
+  }
+  function setAppearanceValue(key, value) { if (view.service) view.service.setAppearanceValue(key, value) }
+  function resetAppearance() {
+    if (view.service) view.service.resetAppearance()
+    view.accentError = ""
+  }
+  function handleKey(event) {
+    if (event.key === Qt.Key_Up) {
+      settingsFlick.contentY = Math.max(0, settingsFlick.contentY - Style.space(150))
+      return true
+    }
+    if (event.key === Qt.Key_Down) {
+      var maxY = Math.max(0, settingsFlick.contentHeight - settingsFlick.height)
+      settingsFlick.contentY = Math.min(maxY, settingsFlick.contentY + Style.space(150))
+      return true
+    }
+    if (event.key === Qt.Key_PageUp) { settingsFlick.contentY = 0; return true }
+    if (event.key === Qt.Key_PageDown) {
+      var maxY2 = Math.max(0, settingsFlick.contentHeight - settingsFlick.height)
+      settingsFlick.contentY = Math.min(maxY2, settingsFlick.contentY + settingsFlick.height * 0.9)
+      return true
+    }
+    return false
+  }
+  function addApp() {
+    if (!view.service) return
+    var value = String(appInput.text || "").trim()
+    if (value === "") return
+    view.service.addBlockedApp(value)
+    appInput.text = ""
+    appInput.focus = false
+    if (view.returnFocus) view.returnFocus()
+  }
+  function addDomain() {
+    if (!view.service) return
+    var value = String(domainInput.text || "").trim()
+    if (value === "") return
+    view.service.addBlockedDomain(value)
+    domainInput.text = ""
+    domainInput.focus = false
+    if (view.returnFocus) view.returnFocus()
+  }
+
+  Flickable {
+    id: settingsFlick
+    anchors.fill: parent
+    clip: true
+    contentWidth: width
+    contentHeight: settingsColumn.height + Style.space(24)
+    boundsBehavior: Flickable.StopAtBounds
+    flickableDirection: Flickable.VerticalFlick
+    interactive: contentHeight > height
+
+    WheelScroll {
+      flickable: settingsFlick
+      stepHeight: Style.space(90)
+    }
+
+    Column {
+      id: settingsColumn
+      width: parent.width
+      spacing: Style.space(14)
+
+      Text {
+        textFormat: Text.PlainText
+        text: view.strings.t("settings.title")
+        color: Commons.Color.foreground
+        font.family: Style.font.family
+        font.pixelSize: Style.font.title
+        font.bold: true
+      }
+
+      // Focus preferences
+      Column {
+        width: parent.width
+        spacing: Style.space(8)
+        Text {
+          textFormat: Text.PlainText
+          text: view.strings.t("settings.focus")
+          color: view.dimForeground
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          font.letterSpacing: 1
+        }
+        Row {
+          spacing: Style.space(8)
+          Button {
+            focusable: true
+            bordered: true
+            selected: view.settings.dnd === true
+            text: view.strings.t("settings.dnd")
+            fontSize: Style.font.bodySmall
+            foreground: view.settings.dnd ? view.accentColor : Commons.Color.foreground
+            accent: view.accentColor
+            onClicked: view.setDnd(!view.settings.dnd)
+          }
+          Button {
+            focusable: true
+            bordered: true
+            selected: view.settings.breakOverlay === true
+            text: view.strings.t("settings.breakOverlay")
+            fontSize: Style.font.bodySmall
+            foreground: view.settings.breakOverlay ? view.accentColor : Commons.Color.foreground
+            accent: view.accentColor
+            onClicked: view.setBreakOverlay(!view.settings.breakOverlay)
+          }
+          Button {
+            focusable: true
+            bordered: true
+            selected: view.settings.notify === true
+            text: view.strings.t("settings.notify")
+            fontSize: Style.font.bodySmall
+            foreground: view.settings.notify ? view.accentColor : Commons.Color.foreground
+            accent: view.accentColor
+            onClicked: view.setNotify(!view.settings.notify)
+          }
+        }
+        Row {
+          spacing: Style.space(14)
+
+          Text {
+            textFormat: Text.PlainText
+            text: view.strings.t("settings.goal")
+            color: view.dimForeground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+            anchors.verticalCenter: parent.verticalCenter
+          }
+          NumberField {
+            label: view.strings.t("settings.goalHours")
+            value: Math.floor(view.settings.dailyGoalSec / 3600)
+            from: 0
+            to: 23
+            stepSize: 1
+            fontSize: Style.font.bodySmall
+            field.activeFocusOnTab: true
+            onModified: function(v) { view.setGoalHours(v) }
+          }
+          NumberField {
+            label: view.strings.t("settings.goalMinutes")
+            value: Math.floor((view.settings.dailyGoalSec % 3600) / 60)
+            from: 0
+            to: 59
+            stepSize: 5
+            fontSize: Style.font.bodySmall
+            field.activeFocusOnTab: true
+            onModified: function(v) { view.setGoalMinutes(v) }
+          }
+        }
+        Row {
+          spacing: Style.space(14)
+
+          Text {
+            textFormat: Text.PlainText
+            text: view.strings.t("settings.dayReset")
+            color: view.dimForeground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+            anchors.verticalCenter: parent.verticalCenter
+          }
+          NumberField {
+            label: view.strings.t("settings.goalHours")
+            value: Math.floor(view.settings.dayResetMin / 60)
+            from: 0
+            to: 23
+            stepSize: 1
+            fontSize: Style.font.bodySmall
+            field.activeFocusOnTab: true
+            onModified: function(v) { view.setDayResetHours(v) }
+          }
+          NumberField {
+            label: view.strings.t("settings.goalMinutes")
+            value: view.settings.dayResetMin % 60
+            from: 0
+            to: 59
+            stepSize: 5
+            fontSize: Style.font.bodySmall
+            field.activeFocusOnTab: true
+            onModified: function(v) { view.setDayResetMinutes(v) }
+          }
+        }
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: view.strings.t("settings.dayResetHint")
+          color: view.dimForeground
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+      }
+
+      // Appearance / theme
+      Column {
+        width: parent.width
+        spacing: Style.space(8)
+        Text {
+          textFormat: Text.PlainText
+          text: view.strings.t("settings.appearance")
+          color: view.dimForeground
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          font.letterSpacing: 1
+        }
+        Row {
+          spacing: Style.space(8)
+          Text {
+            textFormat: Text.PlainText
+            text: view.strings.t("settings.accent")
+            color: view.dimForeground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+            anchors.verticalCenter: parent.verticalCenter
+          }
+          Repeater {
+            model: ["theme", "warning", "urgent", "custom"]
+            Button {
+              required property string modelData
+              focusable: true
+              bordered: true
+              selected: view.appearance.accent === modelData
+              text: view.strings.t("settings.accent." + modelData)
+              fontSize: Style.font.caption
+              foreground: view.appearance.accent === modelData ? view.accentColor : Commons.Color.foreground
+              accent: view.accentColor
+              onClicked: view.setAccent(modelData)
+            }
+          }
+        }
+        Row {
+          spacing: Style.space(8)
+          Rectangle {
+            width: Style.space(150)
+            height: Style.space(34)
+            radius: Style.space(8)
+            color: view.panelFill
+            border.width: Math.max(1, Style.space(1))
+            border.color: customAccentInput.activeFocus ? view.accentColor : view.panelBorder
+            Text {
+              anchors.left: parent.left
+              anchors.leftMargin: Style.space(10)
+              anchors.right: parent.right
+              anchors.rightMargin: Style.space(10)
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: view.strings.t("settings.customAccent")
+              visible: customAccentInput.text.length === 0
+              elide: Text.ElideRight
+              color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.42)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+            }
+            TextInput {
+              id: customAccentInput
+              anchors.fill: parent
+              anchors.leftMargin: Style.space(10)
+              anchors.rightMargin: Style.space(10)
+              verticalAlignment: TextInput.AlignVCenter
+              color: Commons.Color.foreground
+              selectionColor: view.accentColor
+              selectedTextColor: Commons.Color.background
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+              maximumLength: 7
+              clip: true
+              activeFocusOnTab: true
+              text: view.appearance.customAccent
+              onTextEdited: view.accentError = ""
+              onActiveFocusChanged: if (activeFocus) selectAll()
+              onAccepted: view.applyCustomAccent()
+              Keys.onEscapePressed: function(event) {
+                event.accepted = true
+                customAccentInput.focus = false
+                if (view.returnFocus) view.returnFocus()
+              }
+              Binding {
+                target: customAccentInput
+                property: "text"
+                value: view.appearance.customAccent
+                when: !customAccentInput.activeFocus
+              }
+            }
+          }
+          Button {
+            focusable: true
+            bordered: true
+            text: view.strings.t("action.save")
+            fontSize: Style.font.caption
+            foreground: view.accentColor
+            accent: view.accentColor
+            onClicked: view.applyCustomAccent()
+          }
+          Text {
+            visible: view.accentError.length > 0
+            textFormat: Text.PlainText
+            text: view.accentError
+            color: Commons.Color.urgent
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            anchors.verticalCenter: parent.verticalCenter
+          }
+        }
+        ValueSlider {
+          width: Math.min(parent.width, Style.space(480))
+          label: view.strings.t("settings.glow")
+          value: view.appearance.glow
+          accentColor: view.accentColor
+          onMoved: function(v) { view.setAppearanceValue("glow", v) }
+        }
+        ValueSlider {
+          width: Math.min(parent.width, Style.space(480))
+          label: view.strings.t("settings.opacity")
+          value: view.appearance.opacity
+          from: 55
+          to: 100
+          accentColor: view.accentColor
+          onMoved: function(v) { view.setAppearanceValue("opacity", v) }
+        }
+        ValueSlider {
+          width: Math.min(parent.width, Style.space(480))
+          label: view.strings.t("settings.eqIntensity")
+          value: view.appearance.eqIntensity
+          accentColor: view.accentColor
+          onMoved: function(v) { view.setAppearanceValue("eqIntensity", v) }
+        }
+        Row {
+          spacing: Style.space(8)
+          Button {
+            focusable: true
+            bordered: true
+            selected: view.appearance.eqVisualizer !== false
+            text: view.strings.t("settings.eqVisualizer")
+            fontSize: Style.font.bodySmall
+            foreground: view.appearance.eqVisualizer !== false ? view.accentColor : Commons.Color.foreground
+            accent: view.accentColor
+            onClicked: view.setAppearanceValue("eqVisualizer", view.appearance.eqVisualizer === false)
+          }
+          Button {
+            focusable: true
+            bordered: true
+            text: view.strings.t("settings.resetAppearance")
+            fontSize: Style.font.caption
+            foreground: Commons.Color.foreground
+            accent: view.accentColor
+            onClicked: view.resetAppearance()
+          }
+        }
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: view.strings.t("settings.appearanceHint")
+          color: view.dimForeground
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+      }
+
+      // Ambient preferences
+      Column {
+        width: parent.width
+        spacing: Style.space(8)
+        Text {
+          textFormat: Text.PlainText
+          text: view.strings.t("settings.sounds")
+          color: view.dimForeground
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          font.letterSpacing: 1
+        }
+        Row {
+          spacing: Style.space(8)
+          Button {
+            focusable: true
+            bordered: true
+            selected: view.settings.autoStartAudio === true
+            text: view.strings.t("settings.audioAuto")
+            fontSize: Style.font.bodySmall
+            foreground: view.settings.autoStartAudio ? view.accentColor : Commons.Color.foreground
+            accent: view.accentColor
+            onClicked: view.setAutoStartAudio(!view.settings.autoStartAudio)
+          }
+          Button {
+            focusable: true
+            bordered: true
+            text: view.strings.t("action.stopAll")
+            fontSize: Style.font.bodySmall
+            foreground: Commons.Color.foreground
+            accent: view.accentColor
+            onClicked: if (view.service) view.service.stopAllAudio()
+          }
+        }
+      }
+
+      // App blocking
+      Rectangle {
+        width: parent.width
+        height: appSection.height + Style.space(32)
+        radius: Style.cornerRadius
+        color: view.panelFill
+        border.width: Math.max(1, Style.space(1))
+        border.color: view.panelBorder
+
+        Column {
+          id: appSection
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.margins: Style.space(16)
+          spacing: Style.space(8)
+
+          Text {
+            textFormat: Text.PlainText
+            text: view.strings.t("settings.apps")
+            color: Commons.Color.foreground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.title
+            font.bold: true
+          }
+          Text {
+            width: parent.width
+            textFormat: Text.PlainText
+            text: view.strings.t("settings.appsHint")
+            color: view.dimForeground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
+          }
+
+          Row {
+            width: parent.width
+            spacing: Style.space(8)
+            Rectangle {
+              width: Math.max(Style.space(180), parent.width - addAppButton.width - Style.space(8))
+              height: Style.space(38)
+              radius: Style.cornerRadius
+              color: view.panelFill
+              border.width: Math.max(1, Style.space(1))
+              border.color: appInput.activeFocus ? view.accentColor : view.panelBorder
+              Text {
+                anchors.left: parent.left
+                anchors.leftMargin: Style.space(10)
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(10)
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: view.strings.t("settings.appInput")
+                visible: appInput.text.length === 0
+                elide: Text.ElideRight
+                color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.42)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.bodySmall
+              }
+              TextInput {
+                id: appInput
+                anchors.fill: parent
+                anchors.leftMargin: Style.space(10)
+                anchors.rightMargin: Style.space(10)
+                verticalAlignment: TextInput.AlignVCenter
+                color: Commons.Color.foreground
+                selectionColor: view.accentColor
+                selectedTextColor: Commons.Color.background
+                font.family: Style.font.family
+                font.pixelSize: Style.font.bodySmall
+                maximumLength: 120
+                clip: true
+                activeFocusOnTab: true
+                onActiveFocusChanged: if (activeFocus) selectAll()
+                onAccepted: view.addApp()
+                Keys.onEscapePressed: function(event) {
+                  event.accepted = true
+                  appInput.focus = false
+                  if (view.returnFocus) view.returnFocus()
+                }
+              }
+            }
+            Button {
+              id: addAppButton
+              focusable: true
+              bordered: true
+              text: view.strings.t("action.add")
+              fontSize: Style.font.bodySmall
+              enabled: String(appInput.text || "").trim().length > 0
+              foreground: view.accentColor
+              accent: view.accentColor
+              onClicked: view.addApp()
+            }
+          }
+
+          Flow {
+            width: parent.width
+            spacing: Style.space(6)
+            Repeater {
+              model: view.settings.blockedApps
+              Rectangle {
+                required property string modelData
+                width: blockedAppRow.implicitWidth + Style.space(14)
+                height: Style.space(30)
+                radius: height / 2
+                color: Qt.rgba(view.accentColor.r, view.accentColor.g, view.accentColor.b, 0.14)
+                Row {
+                  id: blockedAppRow
+                  anchors.centerIn: parent
+                  spacing: Style.space(6)
+                  Text {
+                    textFormat: Text.PlainText
+                    text: modelData
+                    color: Commons.Color.foreground
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+                  Rectangle {
+                    width: Style.space(18)
+                    height: Style.space(18)
+                    radius: width / 2
+                    color: view.panelFill
+                    Text {
+                      anchors.centerIn: parent
+                      textFormat: Text.PlainText
+                      text: "x"
+                      color: view.dimForeground
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                    }
+                    MouseArea {
+                      anchors.fill: parent
+                      onClicked: if (view.service) view.service.removeBlockedApp(modelData)
+                    }
+                  }
+                }
+              }
+            }
+          }
+          Text {
+            textFormat: Text.PlainText
+            visible: !view.settings.blockedApps || view.settings.blockedApps.length === 0
+            text: view.strings.t("settings.appsEmpty")
+            color: view.dimForeground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            text: view.strings.t("settings.runningApps")
+            color: view.dimForeground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+          Flow {
+            width: parent.width
+            spacing: Style.space(6)
+            Repeater {
+              model: view.runningApps
+              Rectangle {
+                required property string modelData
+                width: runningAppText.implicitWidth + Style.space(16)
+                height: Style.space(28)
+                radius: height / 2
+                color: view.panelFill
+                border.width: Math.max(1, Style.space(1))
+                border.color: view.panelBorder
+                Text {
+                  id: runningAppText
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: modelData
+                  color: Commons.Color.foreground
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+                MouseArea {
+                  anchors.fill: parent
+                  onClicked: if (view.service) view.service.addBlockedApp(modelData)
+                }
+              }
+            }
+          }
+          Text {
+            textFormat: Text.PlainText
+            visible: view.runningApps.length === 0
+            text: view.strings.t("settings.runningAppsEmpty")
+            color: view.dimForeground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+        }
+      }
+
+      // Site blocking
+      Rectangle {
+        width: parent.width
+        height: sitesSection.height + Style.space(32)
+        radius: Style.cornerRadius
+        color: view.panelFill
+        border.width: Math.max(1, Style.space(1))
+        border.color: view.panelBorder
+
+        Column {
+          id: sitesSection
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.margins: Style.space(16)
+          spacing: Style.space(8)
+
+          Row {
+            spacing: Style.space(10)
+            Text {
+              textFormat: Text.PlainText
+              text: view.strings.t("settings.sites")
+              color: Commons.Color.foreground
+              font.family: Style.font.family
+              font.pixelSize: Style.font.title
+              font.bold: true
+              anchors.verticalCenter: parent.verticalCenter
+            }
+            Button {
+              focusable: true
+              bordered: true
+              selected: view.settings.siteBlock === true
+              text: view.strings.t("settings.sitesToggle")
+              fontSize: Style.font.bodySmall
+              foreground: view.settings.siteBlock ? view.accentColor : Commons.Color.foreground
+              accent: view.accentColor
+              onClicked: view.setSiteBlock(!view.settings.siteBlock)
+            }
+            Button {
+              focusable: true
+              bordered: true
+              text: view.strings.t("settings.refreshHelper")
+              fontSize: Style.font.bodySmall
+              foreground: Commons.Color.foreground
+              accent: view.accentColor
+              onClicked: view.refresh()
+            }
+          }
+          Text {
+            width: parent.width
+            textFormat: Text.PlainText
+            text: view.strings.t("settings.sitesHint")
+            color: view.dimForeground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
+          }
+          Text {
+            width: parent.width
+            textFormat: Text.PlainText
+            text: view.hostsInstalled ? view.strings.t("settings.helperReady")
+              : view.strings.t("settings.helperMissing")
+            color: view.hostsInstalled ? view.accentColor : Commons.Color.warning
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+            wrapMode: Text.WordWrap
+          }
+          Text {
+            width: parent.width
+            visible: !view.hostsInstalled
+            textFormat: Text.PlainText
+            text: view.installCommand
+            color: Commons.Color.foreground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WrapAnywhere
+          }
+          Text {
+            width: parent.width
+            visible: view.hostsError.length > 0
+            textFormat: Text.PlainText
+            text: view.strings.t("settings.helperError").arg(view.hostsError)
+            color: Commons.Color.urgent
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
+          }
+
+          Row {
+            width: parent.width
+            spacing: Style.space(8)
+            Rectangle {
+              width: Math.max(Style.space(180), parent.width - addDomainButton.width - Style.space(8))
+              height: Style.space(38)
+              radius: Style.cornerRadius
+              color: view.panelFill
+              border.width: Math.max(1, Style.space(1))
+              border.color: domainInput.activeFocus ? view.accentColor : view.panelBorder
+              Text {
+                anchors.left: parent.left
+                anchors.leftMargin: Style.space(10)
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(10)
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: view.strings.t("settings.domainInput")
+                visible: domainInput.text.length === 0
+                elide: Text.ElideRight
+                color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.42)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.bodySmall
+              }
+              TextInput {
+                id: domainInput
+                anchors.fill: parent
+                anchors.leftMargin: Style.space(10)
+                anchors.rightMargin: Style.space(10)
+                verticalAlignment: TextInput.AlignVCenter
+                color: Commons.Color.foreground
+                selectionColor: view.accentColor
+                selectedTextColor: Commons.Color.background
+                font.family: Style.font.family
+                font.pixelSize: Style.font.bodySmall
+                maximumLength: 253
+                clip: true
+                activeFocusOnTab: true
+                onActiveFocusChanged: if (activeFocus) selectAll()
+                onAccepted: view.addDomain()
+                Keys.onEscapePressed: function(event) {
+                  event.accepted = true
+                  domainInput.focus = false
+                  if (view.returnFocus) view.returnFocus()
+                }
+              }
+            }
+            Button {
+              id: addDomainButton
+              focusable: true
+              bordered: true
+              text: view.strings.t("action.add")
+              fontSize: Style.font.bodySmall
+              enabled: String(domainInput.text || "").trim().length > 0
+              foreground: view.accentColor
+              accent: view.accentColor
+              onClicked: view.addDomain()
+            }
+          }
+
+          Flow {
+            width: parent.width
+            spacing: Style.space(6)
+            Repeater {
+              model: view.settings.blockedDomains
+              Rectangle {
+                required property string modelData
+                width: domainRow.implicitWidth + Style.space(14)
+                height: Style.space(30)
+                radius: height / 2
+                color: view.panelFill
+                border.width: Math.max(1, Style.space(1))
+                border.color: view.panelBorder
+                Row {
+                  id: domainRow
+                  anchors.centerIn: parent
+                  spacing: Style.space(6)
+                  Text {
+                    textFormat: Text.PlainText
+                    text: modelData
+                    color: Commons.Color.foreground
+                    font.family: Style.font.family
+                    font.pixelSize: Style.font.caption
+                  }
+                  Rectangle {
+                    width: Style.space(18)
+                    height: Style.space(18)
+                    radius: width / 2
+                    color: view.panelFill
+                    Text {
+                      anchors.centerIn: parent
+                      textFormat: Text.PlainText
+                      text: "x"
+                      color: view.dimForeground
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                    }
+                    MouseArea {
+                      anchors.fill: parent
+                      onClicked: if (view.service) view.service.removeBlockedDomain(modelData)
+                    }
+                  }
+                }
+              }
+            }
+          }
+          Text {
+            textFormat: Text.PlainText
+            visible: !view.settings.blockedDomains || view.settings.blockedDomains.length === 0
+            text: view.strings.t("settings.domainsEmpty")
+            color: view.dimForeground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+        }
+      }
+
+      // Storage + about
+      Column {
+        width: parent.width
+        spacing: Style.space(5)
+        Text {
+          textFormat: Text.PlainText
+          text: view.strings.t("settings.storage")
+          color: view.dimForeground
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+          font.letterSpacing: 1
+        }
+        Text {
+          textFormat: Text.PlainText
+          text: view.strings.t("settings.statePath").arg(view.statePathDisplay)
+          color: view.dimForeground
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: view.service && view.service.storageHealthy ? view.strings.t("settings.storageHealthy")
+            : view.strings.t("settings.storageError").arg(view.service && view.service.errorText ? view.service.errorText : "")
+          color: view.service && view.service.storageHealthy ? view.dimForeground : Commons.Color.urgent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          visible: view.service && view.service.saveError && view.service.saveError.length > 0
+          text: view.strings.t("settings.saveError").arg(view.service ? view.service.saveError : "")
+          color: Commons.Color.urgent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: view.strings.t("settings.about")
+          color: view.dimForeground
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+      }
+    }
+  }
+}

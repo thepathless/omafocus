@@ -1,85 +1,257 @@
 # OmaFocus Room
 
-A whole-screen focus room for [Omarchy](https://omarchy.org/) — a theme-native Pomodoro timer, deep-work presets, session momentum and a quiet bar timer.
+A Flow-inspired, local-first focus workspace for [Omarchy](https://omarchy.org/):
+a floating or full-screen focus room with a Total Timer, Pomodoro, exact study
+stats, nested tasks, daily habits, an offline ambient music mixer (plus optional
+YouTube live/video links), app/site blocking, appearance controls, and a hard
+commitment mode.
 
 ![OmaFocus Room](preview.png)
 
-OmaFocus pairs a tiny bar widget (when you are in a session or paused) with a full-screen focus room summoned from the bar. It is built with Omarchy's own `qs.Ui` and theme roles; there are no hardcoded colors and every text element is plain text.
+The core works entirely on your machine: no accounts, no telemetry, no bundled
+network client, and no extra packages beyond what Omarchy already ships
+(`python3`, `mpv`, Quickshell/Hyprland). The only network activity is what you
+explicitly add: custom YouTube links are played through `mpv`'s `yt-dlp`
+integration (the `yt-dlp` package is already installed here; local loops and
+every timer/blocking feature keep working without it).
 
-## Why it is different
+## What is in it
 
-Most Pomodoro plugins are another dropdown in the bar. OmaFocus gives you a **room**: a calm full-screen surface with a giant progress ring, your session intention, cycle dots, today's focus minutes and one-click controls. Hiding the room with `Esc` keeps the timer running in the bar.
-
-- **Theme-native** — every surface, ring, glow and control follows Omarchy's foreground, background, accent and warning roles.
-- **Focus / short break / long break** — classic 25/5, deep work 50/10 and exam sprint 45/10 presets; the fourth focus session (or third for Deep Work) earns a long break.
-- **Intention field** — name the thing you are focusing on; it is saved with the session.
-- **Auto-start** — optionally roll straight into the next phase when a timer ends.
-- **Quiet by design** — no network calls, no background processes, no extra packages; one timer runs only while a session is active.
-- **Shared state** — the bar widget and overlay read the same small JSON file at `~/.config/omarchy/omafocus.json`.
+- **Large floating card, not forced full screen** - the room opens as a
+  centered window with a **Full screen** button that toggles a persisted
+  full-screen layout; `Esc` or `Hide` closes it.
+- **Total Timer main page** - shows **today's study total** and the current
+  **day reset time (`Day resets at HH:MM`)**, continuing from the day's
+  accumulated time and counting up while running. `Space` starts or stops and
+  saves the current segment to Stats; the total stays visible until the next
+  day rollover.
+- **Configurable day rollover and goal** - Settings edits the daily goal in
+  hours/minutes and the time of day when today's total and daily stats reset
+  (logical-day tracking across midnight/reset boundaries). The rollover time is
+  shown on the Timer page and updates live.
+- **Pomodoro mode inside Total Timer** - Classic 25/5, Deep Work 50/10 or Exam
+  Sprint 45/10 cycles and breaks on the same timer page. `Space` pauses/resumes;
+  the **Reset** pill (or `R`) resets the current Pomodoro phase when idle or
+  uncommitted without touching study stats.
+- **Minimal top navigation** - Timer, Stats, Ambient, Tasks, Habits and Settings,
+  with a persistent shortcut footer that updates for the active page. Every
+  page is reachable with `Ctrl+1`–`Ctrl+6`.
+- **Stats with mini-month heatmaps** - day cards, full-width week bars, a large
+  month heatmap with summary/top days, and a 12-month year grid where every
+  month tile contains a mini calendar heatmap. Click a month tile or select it
+  with the arrow keys and press `Enter` to open that month.
+- **Equal-loudness ambient card grid** - 16 bundled offline loops (rainstorm,
+  thunderstorm, ocean, stream, forest, birds, wind, summer night, wind chimes,
+  fireplace, cafe, boat, piano, guitar, lofi study, lofi night) normalized to
+  -21 LUFS with peak limiting. Cards stay in a stable order; click a card to
+  toggle, drag its bar for volume, or use the keyboard: arrows move selection,
+  `Shift+↑/↓` or `+/-` adjust the selected volume, `Enter` toggles, `Del` removes.
+  `A` focuses the link field to add a YouTube live/video URL (up to 8; shown as
+  `YouTube · online`). Removed built-ins can be restored with one button;
+  removed custom links are deleted. Master toggle/volume, auto-start with focus,
+  and **Stop all audio** live in the header. Sources/credits are in
+  [`SOUNDS_ATTRIBUTION.md`](SOUNDS_ATTRIBUTION.md).
+- **Timer and ambient audio are independent** - pausing, stopping or finishing
+  the timer never pauses or stops sounds. Audio starts when you use its own
+  controls, or on entering an active focus session if **Start sounds with
+  sessions** is enabled; **Stop all audio** stops it and turns the master off
+  until you start it again. Custom stream volume changes are applied through
+  mpv's IPC socket so a live stream is not restarted while dragging volume.
+- **Appearance and visualizer** - defaults follow the active Omarchy theme;
+  Settings adds accent (`Omarchy accent`, `Warning`, `Urgent`, or a validated
+  custom hex), background glow, surface opacity, visualizer intensity, an
+  **EQ visualizer during timer / commitment** toggle (on by default; respects
+  reduced motion, stops when idle/hidden, low frame rate) and **Reset
+  appearance**.
+- **Editable tasks and habits** - tasks and habits can be renamed inline with
+  Edit / Save / Cancel (Enter saves, Esc cancels) as well as added, completed
+  and deleted. Tasks stay nested; `S` on a selected task starts a new subtask
+  under it. Full keyboard navigation is available on every page, and Settings
+  supports `Tab`/`Shift+Tab` focus traversal with visible focus rings,
+  `Enter`/`Space` activation, spinner keys, and arrow-key sliders.
+- **Smooth trackpad scrolling** - every scrollable view uses Omarchy's shared
+  `WheelScroll` handler (`Style.touchpadScrollFactor`, 3×), so touchpad gestures
+  and mouse wheels travel a useful distance without changing volumes.
+- **Flexible commitment mode** - arm it before starting or while already
+  running, including open-ended Total Timer with no target. While committed the
+  room is locked behind exclusive shields and `ShortcutInhibitor`; `Space`
+  pauses/saves Total Timer (or pauses/resumes Pomodoro), and the lock screen
+  shows PAUSED/FOCUSING with elapsed/remaining time. Hold `Esc` for **10
+  seconds** to end commitment; time is always credited to Stats (abandoned time
+  is marked abandoned, never lost). DND/app/site blocking follow the focus
+  session; DND is restored after focus.
+- **Break screen** - optional full-screen break overlay on every monitor; `Esc`
+  dismisses it, `Space` starts/pauses the break.
+- **Theme-native and private** - colors come from Omarchy theme roles, every text
+  element is plain text, state is written atomically with `0700`/`0600` permissions
+  and never on timer ticks.
 
 ## Install
 
-Requirements: Omarchy 4.6 or newer (Quickshell / Qt 6.11). No external dependencies or extra packages are needed.
+Requires Omarchy 4.6 or newer with Quickshell and Hyprland. `python3` and `mpv`
+are already installed on Omarchy. The bundled offline loops work without
+`yt-dlp`; add YouTube links only if `mpv` can use `yt-dlp` (already present on
+this machine; `pacman -S yt-dlp` elsewhere if missing).
 
 ```bash
-omarchy plugin add https://github.com/thepathless/omafocus.git --enable --yes
+omarchy plugin add https://github.com/thepathless/omafocus.git --enable
 ```
 
-Or copy the folder into `~/.config/omarchy/plugins/thepathless.omafocus` (a real directory; symlinks fail validation) and enable it:
+Or from this checkout, copy as a real directory (symlinked plugin folders fail
+validation) and enable it:
 
 ```bash
+omarchy plugin remove thepathless.omafocus --yes 2>/dev/null || true
+cp -r ~/Work/Plugins/OmaFocus ~/.config/omarchy/plugins/thepathless.omafocus
+rm -f ~/.config/omarchy/plugins/thepathless.omafocus/AGENTS.md
 omarchy plugin enable thepathless.omafocus --section right
 ```
 
-Open the focus room with the bar icon, or from a shell:
+Open the room from the bar icon, or:
 
 ```bash
 omarchy-shell shell toggle thepathless.omafocus '{}'
 ```
 
-Add a keybind in `~/.config/hypr/bindings.lua`:
+Optional keybind in `~/.config/hypr/bindings.lua`:
 
 ```lua
 o.bind("SUPER + F", "OmaFocus", "omarchy-shell shell toggle thepathless.omafocus '{}'")
 ```
 
-## Remove
+### Optional: site blocking helper
+
+Site blocking needs one root-owned helper. Install it once in a visible
+terminal (the plugin itself never elevates files from its checkout):
 
 ```bash
-omarchy plugin remove thepathless.omafocus --yes
+sudo install -o root -g root -m 755 \
+  ~/.config/omarchy/plugins/thepathless.omafocus/bin/omafocus-hosts \
+  /usr/local/bin/omafocus-hosts
 ```
 
-If you also want to clear the saved session and statistics:
+The Settings view shows this exact command when the helper is missing. The
+plugin invokes the installed helper through `/usr/bin/timeout 120 /usr/bin/pkexec`
+when a site block must be applied or cleared: at focus start/end, when the site
+list changes while focus is active, and for stale-marker recovery. Pausing focus
+keeps the block active; breaks and finishing/abandoning clear it. Each such
+change prompts through polkit unless your system already authorizes it. Without
+the helper, everything else works.
 
-```bash
-rm -f ~/.config/omarchy/omafocus.json
-```
+## Controls
 
-## Controls in the room
+Every page shows its current shortcut hints along the bottom edge.
 
 | Key / control | Action |
 | --- | --- |
-| Click bar timer | Open / close the focus room |
-| `Space` or Begin/Pause | Start, pause or resume the session |
-| `R` or Reset | Reset the current phase to full duration |
-| `S` or Skip | Move to the next phase without counting the skipped focus |
-| `1`–`3` preset chips | Switch preset while not running |
-| Auto-start button | Toggle auto-start for the next phase |
-| `Esc` or Hide | Hide the room; the timer keeps running |
-| Task field | Type your intention; Enter commits it |
+| Click bar icon | Open / close the focus card |
+| `Space` | Start/stop and save Total Timer (continues today's total) or pause/resume Pomodoro; works on any page unless a control/text field has focus |
+| Click the clock | Same as `Space` |
+| `M` / `1` `2` `3` | Switch Total Timer/Pomodoro (idle) / choose a Pomodoro preset (idle) |
+| `R` | Reset the current Pomodoro phase when idle/uncommitted (never discards study time) |
+| `C` | Arm or toggle commitment before starting / while running |
+| `F` | Toggle the large card / full-screen layout |
+| `Ctrl+1`–`Ctrl+6` | Jump to Timer, Stats, Ambient, Tasks, Habits or Settings from any page |
+| `Esc` or `Hide` | Hide the card; the timer keeps running (armed-but-not-started commitment disarms) |
+| Ambient cards | Arrows select (row-aware), `Shift+↑/↓` or `+/-` volume ±5, `Enter` toggle, `Del` remove, `A` add YouTube link; click card toggles, drag bar sets volume |
+| Stats | `1`–`4` or `←/→` tabs, `↑/↓` month, Year: arrows select month, `Enter` opens it |
+| Tasks | `↑/↓` select, `Enter` done, `E` edit, `N` new, `S` subtask, `Del` remove; inline `Enter` saves / `Esc` cancels |
+| Habits | `↑/↓` select, `Enter` toggle today, `E` edit, `N` new, `Del` remove |
+| Settings | `↑/↓` scroll, `Tab`/`Shift+Tab` move between controls, `Enter`/`Space` toggle, arrows/PageUp/PageDown/Home/End adjust sliders and spinners; focus fields and type normally |
+| Break screen `Esc` / `Space` | Dismiss the break screen / start or pause break |
 
-## State
+## Commitment mode: what it locks and what it cannot
 
-`~/.config/omarchy/omafocus.json` stores the preset, phase, status, remaining seconds, `endsAt` timestamp, today's sessions/focus seconds, task and auto-start preference. The timer is derived from `endsAt`, so it stays honest across shell reloads and laptop sleep. No personal data leaves the machine.
+Arm **Commitment** before starting, or while the timer is already running. It does
+not need a fixed target; it stays locked for as long as you keep it and ends only
+through the deliberate hold-to-end gesture (or a Pomodoro focus phase ending).
+While committed:
+
+- the room cannot be hidden or closed from the plugin; `Space` pauses/saves Total Timer (keeping the lock) or pauses/resumes Pomodoro;
+- full-screen exclusive-keyboard shields cover every monitor;
+- Quickshell `ShortcutInhibitor` tells Hyprland to ignore keybinds while the
+  focused shield owns the keyboard, including `SUPER + SPACE` (omacast);
+- newly opened windows are closed or moved to `special:minimized`;
+- notifications are silenced (DND) and configured sites/apps are blocked.
+
+**Honest limits:** this is a hard lock *inside Hyprland while the shell is
+alive*. A normal Wayland app cannot block TTY switching (`Ctrl+Alt+F*`), another
+TTY/SSH, root, the power button, or compositor binds explicitly flagged
+`dont_inhibit` in a user's config. If the shell crashes, the inhibitor disappears
+and the lock releases; the timer keeps running from its saved state and the
+service re-engages the lock on shell restart if a committed session is still
+running. A deliberate 10-second `Esc` hold ends the commitment; elapsed time is
+kept in Stats as abandoned and a Pomodoro cycle is not counted.
+
+## Site blocking: friction, not a firewall
+
+The helper writes a marked block in `/etc/hosts` (IPv4 `0.0.0.0` and IPv6 `::`
+entries for each domain and `www.` variant, up to 200 domains). It preserves all
+other bytes and refuses a damaged marker block.
+
+- It blocks hostnames, not URLs or wildcards; subdomains must be listed.
+- Browser Secure DNS/DNS-over-HTTPS, VPNs, proxies or cached DNS can bypass it.
+- On a crash or cancellation, the next service start checks for a stale marker
+  and clears it (via pkexec) while the helper is installed. Removing the plugin
+  does not remove the root helper or an active marker; clear it first as shown
+  below (if the helper is already gone, delete the lines between the two
+  `thepathless.omafocus` marker lines in `/etc/hosts` manually).
+
+## Storage and privacy
+
+- State: `~/.local/state/omafocus/state.json` (private `0700` directory, `0600`
+  file, single JSON document, schema v2). Writes are atomic via the small
+  descriptor-validated Python helper `bin/omafocus-state`; no per-second writes.
+  New settings normalize with defaults, so existing tasks, habits, sessions and
+  sound volumes survive plugin updates.
+- Migration: v0.1 `~/.config/omarchy/omafocus.json` is read safely once and
+  written to the new path. The old file is left untouched for you to delete.
+- Audio helper: `bin/omafocus-audio` runs one supervised `/usr/bin/mpv` process
+  per active sound; local loops use `--loop-file=inf`, custom YouTube links use
+  canonical watch URLs with `--ytdl=yes` and keep an IPC socket for volume
+  changes without restart. Its stdin is tied to the service so a shell crash
+  stops audio (stale processes from a killed helper are reaped on next start).
+- No learning, no telemetry, no credentials, no cloud sync, and no plugin
+  network calls. Added YouTube links are played online by `mpv`/`yt-dlp`.
+
+## Update / remove
+
+```bash
+omarchy plugin update thepathless.omafocus
+```
+
+To remove cleanly, finish any focus session first (so the site block is cleared),
+then:
+
+```bash
+# if a site block might still be active:
+sudo /usr/local/bin/omafocus-hosts --clear 2>/dev/null || true
+sudo rm -f /usr/local/bin/omafocus-hosts
+omarchy plugin remove thepathless.omafocus --yes
+rm -f ~/.local/state/omafocus/state.json
+rmdir ~/.local/state/omafocus 2>/dev/null || true
+rm -f ~/.config/omarchy/omafocus.json   # optional old v0.1 file
+```
+
+State survives plugin removal unless you delete the files above. The installed
+root helper also survives removal unless you run the `sudo rm` line. No daemon
+or systemd unit is installed.
 
 ## Development
 
 ```bash
-node --test tests/*.test.mjs
+node --test tests/model.test.mjs tests/qa.test.mjs
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/test_state_helper.py tests/test_audio_helper.py tests/test_hosts_helper.py
 omarchy plugin validate .
 omarchy agent look plugin . --out /tmp/omafocus-bar.png
 ```
 
+The site-block helper is tested unprivileged against patched temporary copies;
+it never modifies `/etc/hosts` during tests. Bundled audio attribution is in
+[`SOUNDS_ATTRIBUTION.md`](SOUNDS_ATTRIBUTION.md). Design research and hardening
+evidence live in [`docs/project/`](docs/project/).
+
 ## License
 
-MIT — see [LICENSE](LICENSE). Copyright © 2026 thepathless.
+MIT - see [LICENSE](LICENSE). Copyright (c) 2026 thepathless. Bundled ambient
+recordings keep their own licenses (see `SOUNDS_ATTRIBUTION.md`).

@@ -1,185 +1,88 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "components"
 
-// Whole-screen focus room. The overlay owns the timer state file and session
-// transitions; BarWidget.qml only reads the same file for its compact timer.
+// Workspace shell: a large floating card by default, with a full-screen toggle
+// persisted in state.ui.fullscreen. All state and side effects live in Service.
 Item {
   id: root
 
   property string omarchyPath: Quickshell.env("OMARCHY_PATH")
   property var shell: null
   property var manifest: null
+  property var service: null
   property bool opened: false
 
   property var strings: Commons.Translations { directory: Qt.resolvedUrl("i18n") }
-  readonly property string statePath: Quickshell.env("HOME") + "/.config/omarchy/omafocus.json"
-  property var session: Model.defaultState(Date.now())
-  property double nowMs: Date.now()
-  property bool stateLoaded: false
-  property bool saving: false
-  property string lastWritten: ""
-
-  readonly property bool running: session.status === "running"
-  readonly property int remainingSec: Model.remainingSeconds(session, nowMs)
-  readonly property real progressValue: Model.progress(session, nowMs)
-  readonly property string timeText: Model.formatTime(remainingSec)
-  readonly property color phaseColor: session.phase === "short" ? Commons.Color.warning
-    : (session.phase === "long" ? Commons.Color.foreground : Commons.Color.accent)
-  readonly property color dimForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g,
-    Commons.Color.foreground.b, 0.62)
-  readonly property color faintForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g,
-    Commons.Color.foreground.b, 0.18)
-  readonly property string phaseIcon: session.phase === "short" ? "\u{F0176}"
-    : (session.phase === "long" ? "\u{F032A}" : "\u{F09D1}")
-  readonly property string phaseLabel: strings.t(Model.phaseLabelKey(session.phase))
-  readonly property string phaseHint: session.phase === "short" ? strings.t("phase.shortHint")
-    : (session.phase === "long" ? strings.t("phase.longHint") : strings.t("phase.focusHint"))
-  readonly property string statusLabel: session.status === "running" ? strings.t("status.running")
-    : (session.status === "paused" ? strings.t("status.paused") : strings.t("status.idle"))
-  readonly property string primaryLabel: root.running ? strings.t("action.pause")
-    : (session.status === "paused" ? strings.t("action.resume") : strings.t("action.start"))
-  readonly property string primaryIcon: root.running ? "\u{F03E5}" : "\u{F040C}"
-  readonly property string upNextText: strings.t("upNext").arg(
-    strings.t(Model.phaseLabelKey(Model.nextPhase(session))))
-  readonly property string todayText: strings.t("stats.today").arg(session.todaySessions).arg(
-    Math.round(session.todayFocusSec / 60))
-
-  function parseState(raw) {
-    if (!raw || String(raw).trim() === "") return null
-    try { return JSON.parse(String(raw)) } catch (e) { return null }
+  readonly property var state: service && service.state ? service.state : Model.defaultState(Date.now())
+  readonly property bool fullscreen: state.ui.fullscreen === true
+  readonly property string view: state.ui.view
+  readonly property string viewUrl: view === "stats" ? "views/StatsView.qml"
+    : (view === "tasks" ? "views/TasksView.qml"
+    : (view === "habits" ? "views/HabitsView.qml"
+    : (view === "sounds" ? "views/SoundsView.qml"
+    : (view === "settings" ? "views/SettingsView.qml" : "views/RoomView.qml"))))
+  readonly property var todayStats: Model.todayTotals(state, service ? service.nowMs : Date.now())
+  readonly property string todayText: strings.t("overlay.today").arg(Model.formatDuration(service ? service.todayFocusSec : Model.liveTodaySeconds(state, Date.now())))
+  readonly property color dimForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.62)
+  readonly property color faintForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.16)
+  readonly property color panelFill: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.045)
+  readonly property color panelBorder: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.16)
+  readonly property color errorColor: Commons.Color.urgent
+  readonly property color accentColor: service && service.accentColor ? service.accentColor : Commons.Color.accent
+  readonly property real surfaceAlpha: service && service.surfaceAlpha !== undefined ? service.surfaceAlpha : 0.98
+  readonly property real glowFactor: service && service.glowFactor !== undefined ? service.glowFactor : 1
+  readonly property string shortcutsText: strings.t("shortcuts." + view)
+  readonly property string bannerText: {
+    if (!service) return ""
+    if (service.errorText && service.errorText.length > 0) return service.errorText
+    if (service.saveError && service.saveError.length > 0) return service.saveError
+    return ""
   }
-
-  function loadState(raw) {
-    root.nowMs = Date.now()
-    root.session = Model.normalizeState(root.parseState(raw), root.nowMs)
-    root.stateLoaded = true
-    Qt.callLater(root.syncDue)
-  }
-
-  function persist(next, now) {
-    var stamp = now || Date.now()
-    root.session = next
-    root.nowMs = stamp
-    var encoded = JSON.stringify(next)
-    root.lastWritten = encoded
-    root.saving = true
-    stateFile.setText(encoded)
-    saveCooldown.restart()
-  }
-
-  function syncDue() {
-    if (!root.stateLoaded) return
-    var now = Date.now()
-    if (!Model.isDue(root.session, now)) return
-    var previous = root.session
-    var next = Model.completePhase(previous, now)
-    root.persist(next, now)
-    root.notifyComplete(previous.phase, next.phase)
-  }
-
-  function notifyComplete(previousPhase, nextPhase) {
-    var title = previousPhase === "focus" ? strings.t("notification.focusDone") : strings.t("notification.breakDone")
-    var body = previousPhase === "focus"
-      ? strings.t("notification.focusBody").arg(nextPhase === "long" ? strings.t("phase.long") : strings.t("phase.short"))
-      : strings.t("notification.breakBody")
-    var bin = (root.omarchyPath || "/usr/share/omarchy") + "/bin/omarchy-notification-send"
-    Quickshell.execDetached([bin, title, body])
-  }
-
-  function toggleSession() {
-    var now = Date.now()
-    root.persist(Model.toggle(root.session, now), now)
-  }
-
-  function resetSession() {
-    var now = Date.now()
-    root.persist(Model.reset(root.session, now), now)
-  }
-
-  function skipPhase() {
-    var now = Date.now()
-    root.persist(Model.skip(root.session, now), now)
-  }
-
-  function choosePreset(preset) {
-    if (root.running) return
-    var now = Date.now()
-    var next = Model.setPreset(root.session, preset, now)
-    if (next.preset !== root.session.preset || next.remainingSec !== root.session.remainingSec) root.persist(next, now)
-  }
-
-  function toggleAutoStart() {
-    var now = Date.now()
-    root.persist(Model.setAutoStart(root.session, !root.session.autoStart, now), now)
-  }
-
-  function updateTask(text) {
-    var now = Date.now()
-    var next = Model.setTask(root.session, text, now)
-    if (next.task !== root.session.task) root.persist(next, now)
-  }
+  readonly property var navItems: ["timer", "stats", "sounds", "tasks", "habits", "settings"]
 
   function open(payloadJson) {
     root.opened = true
-    root.nowMs = Date.now()
-    if (stateFile) stateFile.reload()
+    if (root.service && root.service.syncDue) root.service.syncDue()
+    if (root.service && root.service.setViewForOverlay) root.service.setViewForOverlay(true, root.view)
     Qt.callLater(function() {
-      root.syncDue()
-      keyCatcher.forceActiveFocus()
+      if (keyCatcher) keyCatcher.forceActiveFocus()
+      if (viewLoader.item && viewLoader.item.refresh) viewLoader.item.refresh()
     })
   }
 
+  function disarmIdleCommitment() {
+    if (root.service && root.service.commitmentArmed && !root.service.running && root.service.toggleCommitment) {
+      root.service.toggleCommitment()
+    }
+  }
+
   function close() {
-    if (taskInput && taskInput.activeFocus) root.updateTask(taskInput.text)
+    root.disarmIdleCommitment()
     root.opened = false
-    keyCatcher.focus = false
+    if (root.service && root.service.setViewForOverlay) root.service.setViewForOverlay(false, root.view)
   }
 
   function dismiss() {
+    root.disarmIdleCommitment()
     var id = root.manifest && root.manifest.id ? root.manifest.id : "thepathless.omafocus"
     if (root.shell && typeof root.shell.hide === "function") root.shell.hide(id)
     else root.close()
   }
 
-  FileView {
-    id: stateFile
-    path: root.statePath
-    watchChanges: true
-    atomicWrites: true
-    printErrors: false
-    onLoaded: {
-      if (root.saving) return
-      var incoming = text()
-      if (incoming === root.lastWritten) return
-      root.loadState(incoming)
-    }
-    onLoadFailed: if (!root.stateLoaded) root.loadState("")
-    onFileChanged: if (!root.saving) reload()
-    onSaved: saveCooldown.restart()
-    onSaveFailed: saveCooldown.restart()
+  function selectView(name) {
+    if (!root.service) return
+    root.service.setView(name)
+    Qt.callLater(function() { if (keyCatcher) keyCatcher.forceActiveFocus() })
   }
 
-  Timer {
-    id: saveCooldown
-    interval: 250
-    onTriggered: root.saving = false
-  }
-
-  Timer {
-    id: tick
-    interval: 1000
-    repeat: true
-    running: root.running
-    onTriggered: {
-      root.nowMs = Date.now()
-      if (Model.isDue(root.session, root.nowMs)) root.syncDue()
-    }
+  function restoreKeyboard() {
+    if (keyCatcher) keyCatcher.forceActiveFocus()
   }
 
   OverlayWindow {
@@ -189,487 +92,312 @@ Item {
 
     Rectangle {
       anchors.fill: parent
-      color: Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, 0.95)
+      color: Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, root.fullscreen ? root.surfaceAlpha : Math.max(0.28, root.surfaceAlpha - 0.36))
     }
 
-    Canvas {
-      id: aurora
-      anchors.fill: parent
-      opacity: 0.95
-      property color tint: root.phaseColor
-      onTintChanged: requestPaint()
-      onWidthChanged: requestPaint()
-      onHeightChanged: requestPaint()
-      onPaint: {
-        var ctx = getContext("2d")
-        ctx.clearRect(0, 0, width, height)
-        function rgba(color, alpha) {
-          return "rgba(" + Math.round(color.r * 255) + "," + Math.round(color.g * 255) + ","
-            + Math.round(color.b * 255) + "," + alpha + ")"
-        }
-        function glow(cx, cy, radius, color, alpha) {
-          var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius)
-          g.addColorStop(0, rgba(color, alpha))
-          g.addColorStop(1, rgba(color, 0))
-          ctx.fillStyle = g
-          ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2)
-        }
-        var r = Math.max(width, height)
-        glow(width * 0.18, height * 0.22, r * 0.55, tint, 0.13)
-        glow(width * 0.84, height * 0.78, r * 0.60, tint, 0.09)
-        glow(width * 0.50, height * 0.50, r * 0.38, Commons.Color.foreground, 0.035)
-      }
-    }
+    Rectangle {
+      id: card
+      anchors.centerIn: parent
+      width: root.fullscreen ? parent.width : Math.min(parent.width - Style.space(120), Style.space(1120))
+      height: root.fullscreen ? parent.height : Math.min(parent.height - Style.space(110), Style.space(760))
+      radius: root.fullscreen ? 0 : Style.space(18)
+      color: Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, root.surfaceAlpha)
+      border.width: root.fullscreen ? 0 : Math.max(1, Style.space(1))
+      border.color: root.panelBorder
+      clip: true
 
-    Item {
-      id: keyCatcher
-      anchors.fill: parent
-      focus: root.opened
       Keys.onPressed: function(event) {
+        if (!root.opened) return
+        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+          event.accepted = false
+          return
+        }
         if (event.key === Qt.Key_Escape) {
           root.dismiss()
           event.accepted = true
-        } else if (event.key === Qt.Key_Space) {
-          root.toggleSession()
-          event.accepted = true
-        } else if (event.key === Qt.Key_R) {
-          root.resetSession()
-          event.accepted = true
-        } else if (event.key === Qt.Key_S) {
-          root.skipPhase()
+          return
+        }
+        if (!root.service) return
+        if ((event.modifiers & Qt.ControlModifier) !== 0) {
+          var pageIndex = -1
+          if (event.key >= Qt.Key_1 && event.key <= Qt.Key_6) pageIndex = event.key - Qt.Key_1
+          if (pageIndex >= 0 && pageIndex < root.navItems.length) {
+            root.selectView(root.navItems[pageIndex])
+            event.accepted = true
+            return
+          }
+        }
+        if (event.key === Qt.Key_F && (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === 0) {
+          root.service.toggleFullscreen()
           event.accepted = true
         }
       }
-    }
 
-    Item {
-      id: topBar
-      anchors.top: parent.top
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.margins: Style.space(28)
-      height: Style.space(36)
-
-      Row {
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.space(10)
-
-        Text {
-          textFormat: Text.PlainText
-          text: "\u{F051F}"
-          color: root.phaseColor
-          font.family: Style.font.family
-          font.pixelSize: Style.font.heading
-        }
-        Text {
-          textFormat: Text.PlainText
-          text: strings.t("app.wordmark")
-          color: Commons.Color.foreground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.title
-          font.bold: true
-          font.letterSpacing: 2
-        }
-        Rectangle {
-          width: Math.max(1, Style.space(1))
-          height: Style.space(16)
-          color: root.faintForeground
-          anchors.verticalCenter: parent.verticalCenter
-        }
-        Text {
-          textFormat: Text.PlainText
-          text: root.phaseLabel
-          color: root.phaseColor
-          font.family: Style.font.family
-          font.pixelSize: Style.font.title
+      Canvas {
+        id: aurora
+        anchors.fill: parent
+        opacity: Math.max(0, Math.min(1, 0.9 * root.glowFactor))
+        property color tint: root.accentColor
+        onTintChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onPaint: {
+          var ctx = getContext("2d")
+          ctx.clearRect(0, 0, width, height)
+          function rgba(color, alpha) {
+            return "rgba(" + Math.round(color.r * 255) + "," + Math.round(color.g * 255) + ","
+              + Math.round(color.b * 255) + "," + alpha + ")"
+          }
+          function glow(cx, cy, radius, color, alpha) {
+            var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius)
+            g.addColorStop(0, rgba(color, alpha))
+            g.addColorStop(1, rgba(color, 0))
+            ctx.fillStyle = g
+            ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2)
+          }
+          var r = Math.max(width, height)
+          glow(width * 0.5, height * 0.44, r * 0.52, tint, 0.10)
+          glow(width * 0.12, height * 0.05, r * 0.42, tint, 0.06)
+          glow(width * 0.9, height * 0.95, r * 0.5, tint, 0.05)
         }
       }
 
-      Row {
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Style.space(14)
-
-        Text {
-          textFormat: Text.PlainText
-          text: root.todayText
-          color: root.dimForeground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
-          anchors.verticalCenter: parent.verticalCenter
-        }
-
-        Button {
-          focusable: true
-          bordered: true
-          iconText: "\u{F0156}"
-          text: strings.t("action.hide")
-          fontSize: Style.font.bodySmall
-          foreground: Commons.Color.foreground
-          accent: root.phaseColor
-          onClicked: root.dismiss()
-        }
+      EqVisualizer {
+        anchors.fill: parent
+        active: root.opened && (root.service ? root.service.visualizerActive === true : false)
+        tint: root.accentColor
+        intensity: root.service ? root.service.eqIntensity / 100 : 0.55
+        centerYOffset: Style.space(6)
       }
-    }
 
-    Column {
-      id: mainColumn
-      anchors.centerIn: parent
-      width: Math.min(parent.width - Style.space(96), Style.space(880))
-      spacing: Style.space(18)
+      MouseArea {
+        anchors.fill: parent
+        onClicked: root.restoreKeyboard()
+      }
 
       Item {
-        id: ringWrap
-        width: Math.min(mainColumn.width, Math.min(window.height * 0.44, window.width * 0.36, Style.space(420)))
-        height: width
-        anchors.horizontalCenter: parent.horizontalCenter
-
-        Rectangle {
-          id: pulseRing
-          anchors.centerIn: parent
-          width: parent.width * 0.965
-          height: width
-          radius: width / 2
-          color: "transparent"
-          border.color: root.phaseColor
-          border.width: 1
-          opacity: 0.15
-
-          SequentialAnimation on scale {
-            running: root.running && !Style.reduceMotion
-            loops: Animation.Infinite
-            NumberAnimation { from: 0.985; to: 1.02; duration: Style.duration(2400); easing.type: Easing.OutCubic }
-            NumberAnimation { from: 1.02; to: 0.985; duration: Style.duration(2400); easing.type: Easing.OutCubic }
+        id: keyCatcher
+        anchors.fill: parent
+        focus: root.opened
+        Keys.onPressed: function(event) {
+          if (!root.opened) return
+          if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            event.accepted = false
+            return
+          }
+          if (event.key === Qt.Key_Escape) {
+            root.dismiss()
+            event.accepted = true
+            return
+          }
+          if (!root.service) return
+          if ((event.modifiers & Qt.ControlModifier) !== 0) {
+            var pageIndex = -1
+            if (event.key >= Qt.Key_1 && event.key <= Qt.Key_6) pageIndex = event.key - Qt.Key_1
+            if (pageIndex >= 0 && pageIndex < root.navItems.length) {
+              root.selectView(root.navItems[pageIndex])
+              event.accepted = true
+              return
+            }
+          }
+          if (event.key === Qt.Key_F && (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === 0) {
+            root.service.toggleFullscreen()
+            event.accepted = true
+            return
+          }
+          if (viewLoader.item && typeof viewLoader.item.handleKey === "function") {
+            if (viewLoader.item.handleKey(event)) {
+              event.accepted = true
+              return
+            }
+          }
+          if (event.key === Qt.Key_Space) {
+            root.service.toggle()
+            event.accepted = true
           }
         }
+      }
 
-        Canvas {
-          id: ringCanvas
-          anchors.fill: parent
-          property real progress: root.progressValue
-          property color tint: root.phaseColor
-          Behavior on progress {
-            NumberAnimation { duration: Style.duration(380); easing.type: Easing.OutCubic }
-          }
-          onProgressChanged: requestPaint()
-          onTintChanged: requestPaint()
-          onWidthChanged: requestPaint()
-          onHeightChanged: requestPaint()
-          onPaint: {
-            var ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
-            var cx = width / 2
-            var cy = height / 2
-            var radius = Math.min(width, height) / 2 - Math.max(12, width * 0.045)
-            var line = Math.max(6, radius * 0.058)
-            function rgba(color, alpha) {
-              return "rgba(" + Math.round(color.r * 255) + "," + Math.round(color.g * 255) + ","
-                + Math.round(color.b * 255) + "," + alpha + ")"
-            }
-            ctx.beginPath()
-            ctx.arc(cx, cy, radius, 0, Math.PI * 2)
-            ctx.strokeStyle = rgba(Commons.Color.foreground, 0.10)
-            ctx.lineWidth = line
-            ctx.stroke()
-            var start = -Math.PI / 2
-            var end = start + Math.PI * 2 * Math.max(0, Math.min(1, progress))
-            if (progress > 0.001) {
-              ctx.beginPath()
-              ctx.arc(cx, cy, radius, start, end)
-              ctx.strokeStyle = rgba(tint, 0.16)
-              ctx.lineWidth = line * 2.3
-              ctx.lineCap = "round"
-              ctx.stroke()
-              ctx.beginPath()
-              ctx.arc(cx, cy, radius, start, end)
-              ctx.strokeStyle = rgba(tint, 1)
-              ctx.lineWidth = line
-              ctx.lineCap = "round"
-              ctx.stroke()
-            }
-          }
-        }
+      Item {
+        id: topBar
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.topMargin: Style.space(16)
+        anchors.leftMargin: Style.space(root.fullscreen ? 32 : 26)
+        anchors.rightMargin: Style.space(root.fullscreen ? 32 : 26)
+        height: Style.space(42)
 
-        Column {
-          anchors.centerIn: parent
-          width: parent.width * 0.74
-          spacing: Style.space(6)
-
-          Item {
-            width: parent.width
-            height: Style.space(30)
-
-            Row {
-              anchors.centerIn: parent
-              spacing: Style.space(8)
-
-              Text {
-                textFormat: Text.PlainText
-                text: root.phaseIcon
-                color: root.phaseColor
-                font.family: Style.font.family
-                font.pixelSize: Style.font.heading
-                anchors.verticalCenter: parent.verticalCenter
-              }
-              Text {
-                textFormat: Text.PlainText
-                text: root.phaseLabel
-                color: root.phaseColor
-                font.family: Style.font.family
-                font.pixelSize: Style.font.title
-                font.bold: true
-                anchors.verticalCenter: parent.verticalCenter
-              }
-            }
-          }
+        Row {
+          id: brand
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(9)
 
           Text {
-            width: parent.width
             textFormat: Text.PlainText
-            text: root.timeText
-            horizontalAlignment: Text.AlignHCenter
+            text: "\u{F051F}"
+            color: root.accentColor
+            font.family: Style.font.family
+            font.pixelSize: Style.font.title
+            anchors.verticalCenter: parent.verticalCenter
+          }
+          Text {
+            textFormat: Text.PlainText
+            text: root.strings.t("app.wordmark")
             color: Commons.Color.foreground
             font.family: Style.font.family
-            font.pixelSize: Math.max(Style.font.displayLarge, Math.round(ringWrap.width * 0.23))
+            font.pixelSize: Style.font.body
             font.bold: true
+            font.letterSpacing: 2
+            anchors.verticalCenter: parent.verticalCenter
           }
+        }
 
-          Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            text: root.statusLabel
-            horizontalAlignment: Text.AlignHCenter
-            color: root.phaseColor
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-            font.bold: true
-          }
+        Row {
+          id: navRow
+          anchors.horizontalCenter: parent.horizontalCenter
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(2)
 
-          Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            text: root.phaseHint
-            horizontalAlignment: Text.AlignHCenter
-            color: root.dimForeground
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-          }
+          Repeater {
+            model: root.navItems
+            delegate: Item {
+              required property string modelData
+              readonly property bool active: root.view === modelData
+              width: navLabel.implicitWidth + Style.space(18)
+              height: Style.space(32)
 
-          Item {
-            width: parent.width
-            height: dotsRow.height
-
-            Row {
-              id: dotsRow
-              anchors.centerIn: parent
-              spacing: Style.space(7)
-
-              Repeater {
-                model: Model.presetConfig(root.session.preset).longEvery
-
-                Rectangle {
-                  required property int index
-                  width: Style.space(7)
-                  height: width
-                  radius: width / 2
-                  color: index < Model.cycleDots(root.session) ? root.phaseColor : root.faintForeground
-                }
+              Text {
+                id: navLabel
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: root.strings.t("nav." + modelData)
+                color: active ? root.accentColor : root.dimForeground
+                font.family: Style.font.family
+                font.pixelSize: Style.font.bodySmall
+                font.bold: active
+              }
+              Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                width: navLabel.implicitWidth
+                height: Math.max(1, Style.space(2))
+                radius: height / 2
+                color: root.accentColor
+                visible: active
+              }
+              MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton
+                onClicked: root.selectView(modelData)
               }
             }
           }
+        }
+
+        Row {
+          id: rightControls
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(10)
+
+          Text {
+            textFormat: Text.PlainText
+            text: root.todayText
+            color: root.dimForeground
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            anchors.verticalCenter: parent.verticalCenter
+          }
+          Button {
+            focusable: false
+            bordered: true
+            text: root.fullscreen ? root.strings.t("action.exitFullscreen") : root.strings.t("action.fullscreen")
+            fontSize: Style.font.caption
+            foreground: Commons.Color.foreground
+            accent: root.accentColor
+            onClicked: if (root.service) root.service.toggleFullscreen()
+          }
+          Button {
+            focusable: false
+            bordered: true
+            text: root.strings.t("action.hide")
+            fontSize: Style.font.caption
+            foreground: Commons.Color.foreground
+            accent: root.accentColor
+            onClicked: root.dismiss()
+          }
+        }
+      }
+
+      Loader {
+        id: viewLoader
+        anchors.top: topBar.bottom
+        anchors.topMargin: Style.space(8)
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: shortcutsBar.top
+        anchors.leftMargin: Style.space(root.fullscreen ? 32 : 26)
+        anchors.rightMargin: Style.space(root.fullscreen ? 32 : 26)
+        anchors.bottomMargin: Style.space(4)
+        source: root.viewUrl
+        asynchronous: false
+        onLoaded: {
+          if (item && "service" in item) item.service = root.service
+          if (item && "returnFocus" in item) item.returnFocus = function() { root.restoreKeyboard() }
+          if (item && item.refresh) item.refresh()
+        }
+      }
+
+      Text {
+        id: shortcutsBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: Style.space(root.fullscreen ? 32 : 26)
+        anchors.rightMargin: Style.space(root.fullscreen ? 32 : 26)
+        anchors.bottomMargin: Style.space(root.fullscreen ? 10 : 8)
+        height: Style.space(18)
+        verticalAlignment: Text.AlignVCenter
+        horizontalAlignment: Text.AlignHCenter
+        textFormat: Text.PlainText
+        text: root.shortcutsText
+        color: root.dimForeground
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+        elide: Text.ElideRight
+      }
+
+      Connections {
+        target: root
+        function onServiceChanged() {
+          if (viewLoader.item && "service" in viewLoader.item) viewLoader.item.service = root.service
         }
       }
 
       Rectangle {
-        width: Math.min(mainColumn.width, Style.space(480))
-        height: Style.space(48)
         anchors.horizontalCenter: parent.horizontalCenter
-        radius: Style.cornerRadius
-        color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.04)
-        border.width: Math.max(1, Style.space(1))
-        border.color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.22)
-
+        anchors.bottom: shortcutsBar.top
+        anchors.bottomMargin: Style.space(4)
+        width: Math.min(parent.width - Style.space(48), Style.space(720))
+        height: Style.space(28)
+        radius: Style.space(8)
+        color: Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.14)
+        visible: root.bannerText.length > 0
+        z: 5
         Text {
           anchors.centerIn: parent
-          width: parent.width - Style.space(32)
+          width: parent.width - Style.space(20)
           textFormat: Text.PlainText
-          text: root.running ? strings.t("task.none") : strings.t("task.placeholder")
-          visible: taskInput.text.length === 0
+          text: root.bannerText
+          color: root.errorColor
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
           horizontalAlignment: Text.AlignHCenter
           elide: Text.ElideRight
-          color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g,
-            Commons.Color.foreground.b, 0.42)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.title
-        }
-
-        TextInput {
-          id: taskInput
-          anchors.fill: parent
-          anchors.leftMargin: Style.space(16)
-          anchors.rightMargin: Style.space(16)
-          verticalAlignment: TextInput.AlignVCenter
-          horizontalAlignment: TextInput.AlignHCenter
-          color: Commons.Color.foreground
-          selectionColor: Commons.Color.accent
-          selectedTextColor: Commons.Color.background
-          font.family: Style.font.family
-          font.pixelSize: Style.font.title
-          text: root.session.task
-          readOnly: root.running
-          selectByMouse: true
-          clip: true
-          onEditingFinished: {
-            root.updateTask(text)
-            keyCatcher.forceActiveFocus()
-          }
-          onActiveFocusChanged: if (!activeFocus) {
-            root.updateTask(text)
-            if (root.opened) Qt.callLater(function() { keyCatcher.forceActiveFocus() })
-          }
-
-          Binding {
-            target: taskInput
-            property: "text"
-            value: root.session.task
-            when: !taskInput.activeFocus
-          }
         }
       }
-
-      Item {
-        width: parent.width
-        height: controlsRow.height
-
-        Row {
-          id: controlsRow
-          anchors.centerIn: parent
-          spacing: Style.space(10)
-
-          Button {
-            focusable: true
-            bordered: true
-            selected: true
-            iconText: root.primaryIcon
-            text: root.primaryLabel
-            fontSize: Style.font.title
-            horizontalPadding: Style.space(22)
-            verticalPadding: Style.space(10)
-            foreground: root.phaseColor
-            accent: root.phaseColor
-            onClicked: root.toggleSession()
-          }
-          Button {
-            focusable: true
-            bordered: true
-            iconText: "\u{F0450}"
-            text: strings.t("action.reset")
-            foreground: Commons.Color.foreground
-            accent: root.phaseColor
-            onClicked: root.resetSession()
-          }
-          Button {
-            focusable: true
-            bordered: true
-            iconText: "\u{F04AD}"
-            text: strings.t("action.skip")
-            foreground: Commons.Color.foreground
-            accent: root.phaseColor
-            onClicked: root.skipPhase()
-          }
-        }
-      }
-
-      Item {
-        width: parent.width
-        height: presetsColumn.height
-
-        Column {
-          id: presetsColumn
-          anchors.horizontalCenter: parent.horizontalCenter
-          spacing: Style.space(8)
-
-          Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            text: strings.t("preset.label")
-            horizontalAlignment: Text.AlignHCenter
-            color: root.dimForeground
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-            font.letterSpacing: 1
-          }
-
-          Row {
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: Style.space(8)
-
-            Repeater {
-              model: Model.presetOrder()
-
-              Button {
-                required property string modelData
-                focusable: true
-                bordered: true
-                selected: root.session.preset === modelData
-                enabled: !root.running
-                opacity: enabled ? 1.0 : (root.session.preset === modelData ? 0.68 : 0.42)
-                text: strings.t(Model.presetLabelKey(modelData))
-                fontSize: Style.font.bodySmall
-                foreground: root.session.preset === modelData ? root.phaseColor : Commons.Color.foreground
-                accent: root.phaseColor
-                onClicked: root.choosePreset(modelData)
-              }
-            }
-          }
-        }
-      }
-
-      Item {
-        width: parent.width
-        height: autoStartRow.height
-
-        Row {
-          id: autoStartRow
-          anchors.centerIn: parent
-          spacing: Style.space(14)
-
-          Button {
-            focusable: true
-            bordered: true
-            selected: root.session.autoStart
-            iconText: root.session.autoStart ? "\u{F05E0}" : "\u{F0130}"
-            text: root.session.autoStart ? strings.t("action.autoStartOn") : strings.t("action.autoStartOff")
-            fontSize: Style.font.bodySmall
-            foreground: root.session.autoStart ? root.phaseColor : Commons.Color.foreground
-            accent: root.phaseColor
-            onClicked: root.toggleAutoStart()
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            text: root.upNextText
-            color: root.dimForeground
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-            anchors.verticalCenter: parent.verticalCenter
-          }
-        }
-      }
-    }
-
-    Text {
-      anchors.bottom: parent.bottom
-      anchors.horizontalCenter: parent.horizontalCenter
-      anchors.bottomMargin: Style.space(20)
-      width: parent.width - Style.space(64)
-      textFormat: Text.PlainText
-      text: strings.t("hint.keys")
-      horizontalAlignment: Text.AlignHCenter
-      color: root.dimForeground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.bodySmall
     }
   }
 }

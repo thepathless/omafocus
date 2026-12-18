@@ -1,0 +1,684 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.Commons as Commons
+import "Model.js" as Model
+import "controllers"
+
+// Single owner of persistent workspace state and side effects. BarWidget and
+// FocusOverlay receive this object via Omarchy's plugin service injection.
+Item {
+  id: root
+
+  property string omarchyPath: Quickshell.env("OMARCHY_PATH")
+  property var shell: null
+  property var manifest: null
+
+  property var state: Model.defaultState(Date.now())
+  property double nowMs: Date.now()
+  property bool ready: false
+  property bool storageHealthy: true
+  property string errorText: ""
+  property string saveError: ""
+  property bool breakDismissed: false
+  property string savedNotice: ""
+  property bool audioStarted: false
+  property bool readOverflow: false
+  property string loadedLine: ""
+  property string readError: ""
+  property bool writeQueued: false
+  property string pendingWrite: ""
+  property string writeError: ""
+  property bool alive: true
+
+  readonly property string helperEnvHome: Quickshell.env("HOME") || ""
+  readonly property var helperEnv: ({
+    "HOME": helperEnvHome,
+    "XDG_STATE_HOME": Quickshell.env("XDG_STATE_HOME") || ""
+  })
+  readonly property string stateHelperPath: decodeURIComponent(String(Qt.resolvedUrl("bin/omafocus-state")).replace(/^file:\/\//, ""))
+  readonly property string audioHelperPath: decodeURIComponent(String(Qt.resolvedUrl("bin/omafocus-audio")).replace(/^file:\/\//, ""))
+  readonly property string hostsSourcePath: decodeURIComponent(String(Qt.resolvedUrl("bin/omafocus-hosts")).replace(/^file:\/\//, ""))
+  readonly property string hostsInstalledPath: "/usr/local/bin/omafocus-hosts"
+  readonly property string soundsDir: decodeURIComponent(String(Qt.resolvedUrl("sounds/")).replace(/^file:\/\//, "")).replace(/\/$/, "")
+  readonly property string omarchyRoot: omarchyPath && omarchyPath.length > 0 ? omarchyPath : "/usr/share/omarchy"
+
+  readonly property var session: state.session
+  readonly property bool running: state.session.status === "running"
+  readonly property bool paused: state.session.status === "paused"
+  readonly property bool commitmentArmed: state.commitment.active === true
+  readonly property bool committed: state.commitment.active === true
+    && (state.session.status !== "idle" || Number(state.commitment.startedAt || 0) > 0)
+  readonly property bool isFocusActive: ready && running && state.session.phase === "focus"
+  readonly property bool isFocusBlocking: ready && state.session.phase === "focus"
+    && (state.session.status === "running" || state.session.status === "paused"
+      || (state.commitment.active === true && Number(state.commitment.startedAt || 0) > 0))
+  readonly property bool isBreakPhase: state.session.mode === "pomodoro" && state.session.phase !== "focus"
+  readonly property bool breakOverlayVisible: ready && !committed && state.settings.breakOverlay && isBreakPhase && !breakDismissed
+  readonly property int elapsedSec: Model.elapsedSeconds(state.session, nowMs)
+  readonly property int remainingSec: Model.remainingSeconds(state.session, nowMs)
+  readonly property int todayFocusSec: Model.liveTodaySeconds(state, nowMs)
+  readonly property int displaySec: state.session.mode === "study" ? todayFocusSec : remainingSec
+  readonly property bool audioActive: ready && state.settings.soundEnabled === true && root.audioStarted
+  readonly property var appearance: state.settings && state.settings.appearance ? state.settings.appearance : Model.defaultAppearance()
+  readonly property color accentColor: {
+    var a = root.appearance
+    if (a.accent === "warning") return Commons.Color.warning
+    if (a.accent === "urgent") return Commons.Color.urgent
+    if (a.accent === "custom") return root.colorFromHex(a.customAccent)
+    return Commons.Color.accent
+  }
+  readonly property real glowFactor: Math.max(0, Math.min(1.8, (Number(root.appearance.glow) || 0) / 55))
+  readonly property real surfaceAlpha: Math.max(0.55, Math.min(1, (Number(root.appearance.opacity) || 98) / 100))
+  readonly property int eqIntensity: Math.max(0, Math.min(100, Number(root.appearance.eqIntensity) || 0))
+  readonly property bool visualizerActive: root.appearance.eqVisualizer !== false && (root.running || root.committed)
+  readonly property real progressValue: state.session.mode === "study" && state.session.totalSec <= 0
+    ? 0 : Model.progress(state, nowMs)
+  readonly property bool canResumeCommitment: state.commitment.active === true && state.session.status === "running"
+
+  property alias hostsInstalled: hosts.installed
+  property alias hostsStatus: hosts.statusText
+  property alias hostsBusy: hosts.busy
+  property alias hostsError: hosts.lastError
+  property alias audioError: audio.lastError
+  property alias runningApps: blocker.runningAppClasses
+  property alias blockerHiddenCount: blocker.hiddenCount
+
+  Commons.Translations {
+    id: strings
+    directory: Qt.resolvedUrl("i18n")
+  }
+
+  // ---- Loading and persistence ---------------------------------------------
+
+  Process {
+    id: stateReader
+    command: ["/usr/bin/python3", "-I", "-S", root.stateHelperPath, "read"]
+    clearEnvironment: true
+    environment: root.helperEnv
+    stdout: SplitParser {
+      onRead: function(line) {
+        if (line.length > 1048576) {
+          root.readOverflow = true
+          return
+        }
+        root.loadedLine = line
+      }
+    }
+    stderr: SplitParser {
+      onRead: function(line) {
+        if (root.readError.length < 500) root.readError += String(line).slice(0, 240)
+      }
+    }
+    onExited: function(code) {
+      root.handleReadResult(code, false)
+    }
+  }
+
+  Process {
+    id: legacyReader
+    command: ["/usr/bin/python3", "-I", "-S", root.stateHelperPath, "read-legacy"]
+    clearEnvironment: true
+    environment: root.helperEnv
+    stdout: SplitParser {
+      onRead: function(line) {
+        if (line.length > 1048576) {
+          root.readOverflow = true
+          return
+        }
+        root.loadedLine = line
+      }
+    }
+    stderr: SplitParser {
+      onRead: function(line) {
+        if (root.readError.length < 500) root.readError += String(line).slice(0, 240)
+      }
+    }
+    onExited: function(code) {
+      root.handleReadResult(code, true)
+    }
+  }
+
+  Process {
+    id: stateWriter
+    command: ["/usr/bin/python3", "-I", "-S", root.stateHelperPath, "write"]
+    stdinEnabled: true
+    clearEnvironment: true
+    environment: root.helperEnv
+    stdout: SplitParser {
+      onRead: function(line) {
+        // helper prints "ok"; ignore bounded reply
+      }
+    }
+    stderr: SplitParser {
+      onRead: function(line) {
+        if (root.writeError.length < 400) root.writeError += String(line).slice(0, 200)
+      }
+    }
+    onStarted: function() {
+      writerWatchdog.restart()
+      if (root.pendingWrite.length > 0) stateWriter.write(root.pendingWrite)
+    }
+    onExited: function(code) {
+      writerWatchdog.stop()
+      if (code === 0) {
+        root.saveError = ""
+      } else {
+        root.saveError = root.writeError.length > 0 ? root.writeError : strings.t("error.saveFailed")
+      }
+      root.writeError = ""
+      root.pendingWrite = ""
+      if (root.writeQueued) {
+        root.writeQueued = false
+        root.queueWrite()
+      }
+    }
+  }
+
+  Timer {
+    id: writerWatchdog
+    interval: 4000
+    repeat: false
+    onTriggered: {
+      if (stateWriter.running) {
+        stateWriter.signal(9)
+        root.saveError = strings.t("error.saveTimeout")
+      }
+    }
+  }
+
+  Timer {
+    id: saveDebounce
+    interval: 150
+    repeat: false
+    onTriggered: root.queueWrite()
+  }
+
+  Timer {
+    id: savedNoticeTimer
+    interval: 4000
+    repeat: false
+    onTriggered: root.savedNotice = ""
+  }
+
+  function loadState() {
+    root.readError = ""
+    root.loadedLine = ""
+    root.readOverflow = false
+    stateReader.running = true
+  }
+
+  function handleReadResult(code, legacy) {
+    if (!root.alive) return
+    if (root.readOverflow || code !== 0) {
+      failLoad(root.readError.length > 0 ? root.readError : strings.t("error.loadFailed"))
+      return
+    }
+    if (root.loadedLine.trim() === "") {
+      if (!legacy) {
+        root.readError = ""
+        root.loadedLine = ""
+        root.readOverflow = false
+        legacyReader.running = true
+        return
+      }
+      applyLoaded(Model.defaultState(Date.now()), false)
+      return
+    }
+    var parsed = null
+    try {
+      parsed = JSON.parse(root.loadedLine)
+    } catch (e) {
+      failLoad(strings.t("error.stateInvalid"))
+      return
+    }
+    var migrated = legacy
+    var normalized = Model.normalizeState(parsed, Date.now())
+    applyLoaded(normalized, migrated)
+  }
+
+  function applyLoaded(next, migrated) {
+    var viewBefore = next.ui.view
+    var modeBefore = next.session.mode
+    var statusBefore = next.session.status
+    var totalBefore = next.session.totalSec
+    var aligned = Model.setView(next, next.ui.view, Date.now())
+    root.state = aligned
+    root.nowMs = Date.now()
+    root.ready = true
+    root.storageHealthy = true
+    root.errorText = ""
+    root.breakDismissed = false
+    root.audioStarted = aligned.settings.autoStartAudio === true && root.isFocusSession(aligned) && aligned.settings.soundEnabled === true
+    var changed = aligned.ui.view !== viewBefore || aligned.session.mode !== modeBefore
+      || aligned.session.status !== statusBefore || aligned.session.totalSec !== totalBefore
+    if (migrated || changed) root.persist(true)
+    if (aligned.session.status === "running") Qt.callLater(root.syncDue)
+    hosts.refreshStatus()
+  }
+
+  function failLoad(message) {
+    root.ready = true
+    root.storageHealthy = false
+    root.errorText = Model.plain(message, 240)
+    if (root.errorText.length === 0) root.errorText = strings.t("error.loadFailed")
+  }
+
+  function persist(immediate) {
+    if (!root.ready || !root.storageHealthy || !root.alive) return
+    if (immediate === true) {
+      saveDebounce.stop()
+      queueWrite()
+    } else {
+      saveDebounce.restart()
+    }
+  }
+
+  function queueWrite() {
+    if (!root.ready || !root.storageHealthy || !root.alive) return
+    var line = JSON.stringify(root.state) + "\n"
+    if (line.length > 1048576) {
+      root.saveError = strings.t("error.stateTooLarge")
+      return
+    }
+    root.pendingWrite = line
+    if (stateWriter.running) {
+      root.writeQueued = true
+      return
+    }
+    root.writeError = ""
+    stateWriter.running = true
+  }
+
+  function commit(next, immediate) {
+    if (!next) return
+    if (next.session.phase !== root.state.session.phase || next.session.mode !== root.state.session.mode) {
+      root.breakDismissed = false
+    }
+    var wasAudioFocus = root.isFocusSession(root.state)
+    root.state = next
+    root.nowMs = Date.now()
+    if (next.settings.autoStartAudio === true) {
+      var nowAudioFocus = root.isFocusSession(next)
+      if (!wasAudioFocus && nowAudioFocus && next.settings.soundEnabled) root.audioStarted = true
+    }
+    persist(immediate === true)
+  }
+
+  function refreshNow() {
+    root.nowMs = Date.now()
+  }
+
+  function isFocusSession(st) {
+    return !!st && st.session.phase === "focus"
+      && (st.session.status === "running" || st.session.status === "paused")
+  }
+
+  function colorFromHex(hex) {
+    var h = Model.normalizeHexColor(hex)
+    if (!h) return Commons.Color.accent
+    return Qt.rgba(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255, 1)
+  }
+
+  function syncDue() {
+    if (!root.ready) return
+    var now = Date.now()
+    root.nowMs = now
+    if (!Model.isDue(root.state, now)) return
+    var result = Model.syncDue(root.state, now)
+    if (result.event) {
+      root.breakDismissed = false
+      root.commit(result.state, true)
+      root.notifyComplete(result.event.previousPhase, result.event.mode)
+    }
+  }
+
+  Timer {
+    id: ticker
+    interval: 250
+    repeat: true
+    running: root.ready && root.running
+    onTriggered: root.syncDue()
+  }
+
+  Timer {
+    id: clockTicker
+    interval: 1000
+    repeat: true
+    running: root.ready && !root.running
+    onTriggered: root.nowMs = Date.now()
+  }
+
+  // ---- Actions -------------------------------------------------------------
+
+  function toggle() {
+    if (!root.ready) return
+    var now = Date.now()
+    if (root.state.session.mode === "study") {
+      if (root.state.session.status === "idle") {
+        savedNoticeTimer.stop()
+        root.savedNotice = ""
+        commit(Model.start(root.state, now), true)
+        return
+      }
+      root.finishStudy()
+      return
+    }
+    var next = Model.toggle(root.state, now)
+    commit(next, true)
+  }
+
+  function reset() {
+    if (!root.ready || root.committed || root.state.session.mode !== "pomodoro") return
+    commit(Model.reset(root.state, Date.now()), true)
+  }
+
+  function skip() {
+    if (!root.ready || root.committed) return
+    commit(Model.skip(root.state, Date.now()), true)
+  }
+
+  function finishStudy() {
+    if (!root.ready) return
+    var stamp = Date.now()
+    var wasActive = root.state.session.status === "running" || root.state.session.status === "paused"
+    var beforeSec = wasActive ? Math.min(Model.elapsedSeconds(root.state.session, stamp), root.state.session.totalSec > 0 ? root.state.session.totalSec : Model.MAX_SESSION_SECONDS) : 0
+    var next = Model.finishStudy(root.state, stamp)
+    commit(next, true)
+    if (next.session.status === "idle" && wasActive) {
+      if (beforeSec >= 1) {
+        root.savedNotice = strings.t("timer.saved").arg(Model.formatDuration(beforeSec))
+        savedNoticeTimer.restart()
+      }
+    }
+  }
+
+  function chooseMode(mode) {
+    if (!root.ready) return
+    savedNoticeTimer.stop()
+    root.savedNotice = ""
+    commit(Model.setMode(root.state, mode, Date.now()), true)
+  }
+
+  function choosePreset(preset) {
+    if (!root.ready) return
+    commit(Model.setPreset(root.state, preset, Date.now()), true)
+  }
+
+  function setStudyTarget(seconds) {
+    if (!root.ready) return
+    commit(Model.setStudyTarget(root.state, seconds, Date.now()), true)
+  }
+
+  function setTask(text) {
+    if (!root.ready) return
+    var next = Model.setTask(root.state, text, Date.now())
+    if (next.session.task !== root.state.session.task) commit(next, false)
+  }
+
+  function toggleAutoStart() {
+    if (!root.ready) return
+    commit(Model.setAutoStart(root.state, !root.state.settings.autoStart, Date.now()), true)
+  }
+
+  function toggleCommitment() {
+    if (!root.ready) return
+    var now = Date.now()
+    if (root.commitmentArmed) {
+      if (root.committed || root.running || root.state.session.status === "paused") return
+      commit(Model.setCommitment(root.state, false, now), true)
+      return
+    }
+    var next = Model.setCommitment(root.state, true, now)
+    if (!next.commitment.active) return
+    commit(next, true)
+  }
+
+  function abandonCommitment() {
+    if (!root.ready || !root.committed) return
+    var next = Model.abandonCommitment(root.state, Date.now())
+    commit(next, true)
+    root.notifyAbandoned()
+  }
+
+  function dismissBreakOverlay() {
+    if (root.breakOverlayVisible) root.breakDismissed = true
+  }
+
+  function setDnd(value) { commit(Model.setDnd(root.state, value, Date.now()), true) }
+  function setBreakOverlay(value) { commit(Model.setBreakOverlay(root.state, value, Date.now()), true) }
+  function setNotify(value) { commit(Model.setNotify(root.state, value, Date.now()), true) }
+  function setSoundEnabled(value) {
+    root.audioStarted = value === true
+    commit(Model.setSoundEnabled(root.state, value, Date.now()), true)
+  }
+  function setAutoStartAudio(value) {
+    commit(Model.setAutoStartAudio(root.state, value, Date.now()), true)
+  }
+  function setMasterVolume(value) {
+    commit(Model.setMasterVolume(root.state, value, Date.now()), false)
+  }
+  function setSoundVolume(id, value) {
+    var next = root.state
+    if (value > 0) {
+      root.audioStarted = true
+      if (!next.settings.soundEnabled) next = Model.setSoundEnabled(next, true, Date.now())
+    }
+    next = Model.setSoundVolume(next, id, value, Date.now())
+    commit(next, false)
+  }
+  function toggleSound(id) {
+    var vol = root.state.settings.sounds[id] || 0
+    if (vol > 0 && root.audioStarted && root.state.settings.soundEnabled) {
+      root.setSoundVolume(id, 0)
+    } else {
+      root.setSoundVolume(id, vol > 0 ? vol : 60)
+    }
+  }
+  function stopAllAudio() {
+    root.setSoundEnabled(false)
+  }
+
+  function addCustomStream(url, name) {
+    if (!root.ready) return false
+    var next = Model.addCustomStream(root.state, url, name || "", Date.now())
+    if (JSON.stringify(next) === JSON.stringify(root.state)) return false
+    root.audioStarted = true
+    commit(next, true)
+    return true
+  }
+  function removeSound(id) {
+    if (!root.ready) return
+    var next = Model.removeSound(root.state, id, Date.now())
+    if (JSON.stringify(next) === JSON.stringify(root.state)) return
+    commit(next, true)
+  }
+  function restoreHiddenSounds() {
+    if (!root.ready) return
+    commit(Model.restoreHiddenSounds(root.state, Date.now()), true)
+  }
+  function setAppearanceValue(key, value) {
+    if (!root.ready) return
+    var patch = {}
+    patch[key] = value
+    commit(Model.setAppearance(root.state, patch, Date.now()), false)
+  }
+  function resetAppearance() {
+    if (!root.ready) return
+    commit(Model.resetAppearance(root.state, Date.now()), true)
+  }
+  function showStatsMonth(year, month) {
+    if (!root.ready) return
+    var d = Model.logicalDate(root.state, Date.now())
+    var offset = (d.getFullYear() * 12 + d.getMonth()) - (year * 12 + (month - 1))
+    var next = Model.setMonthOffset(root.state, offset, Date.now())
+    next = Model.setStatsTab(next, "month", Date.now())
+    commit(next, true)
+  }
+  function setDailyGoal(seconds) { commit(Model.setDailyGoal(root.state, seconds, Date.now()), true) }
+  function setDayResetMin(minutes) { commit(Model.setDayResetMin(root.state, minutes, Date.now()), true) }
+  function setFullscreen(value) { commit(Model.setFullscreen(root.state, value, Date.now()), false) }
+  function toggleFullscreen() { root.setFullscreen(!(root.state.ui.fullscreen === true)) }
+  function addBlockedApp(appClass) { commit(Model.addBlockedApp(root.state, appClass, Date.now()), true) }
+  function removeBlockedApp(appClass) { commit(Model.removeBlockedApp(root.state, appClass, Date.now()), true) }
+  function addBlockedDomain(domain) { commit(Model.addBlockedDomain(root.state, domain, Date.now()), true) }
+  function removeBlockedDomain(domain) { commit(Model.removeBlockedDomain(root.state, domain, Date.now()), true) }
+  function setSiteBlock(value) {
+    commit(Model.setSiteBlock(root.state, value, Date.now()), true)
+    hosts.reconcile()
+  }
+  function setView(view) {
+    if (!root.ready) return
+    var next = Model.setView(root.state, view, Date.now())
+    if (JSON.stringify(next) === JSON.stringify(root.state)) return
+    commit(next, next.session.mode !== root.state.session.mode || next.session.totalSec !== root.state.session.totalSec)
+  }
+  function setStatsTab(tab) {
+    if (!root.ready) return
+    commit(Model.setStatsTab(root.state, tab, Date.now()), false)
+  }
+  function setMonthOffset(offset) {
+    if (!root.ready) return
+    commit(Model.setMonthOffset(root.state, offset, Date.now()), false)
+  }
+  function shiftMonth(delta) { root.setMonthOffset(root.state.ui.monthOffset + delta) }
+
+  function addTask(parentId, text) {
+    if (!root.ready) return
+    var trimmed = String(text || "").trim()
+    if (trimmed === "") return
+    var next = Model.addTask(root.state, parentId || null, trimmed, Date.now())
+    if (next !== root.state) commit(next, true)
+  }
+  function addSubtask(parentId, text) { root.addTask(parentId, text) }
+  function toggleTask(id) { if (ready) commit(Model.toggleTask(root.state, id, Date.now()), true) }
+  function deleteTask(id) { if (ready) commit(Model.deleteTask(root.state, id, Date.now()), true) }
+  function toggleCollapse(id) { if (ready) commit(Model.toggleCollapse(root.state, id, Date.now()), true) }
+  function renameTask(id, text) {
+    if (!ready) return
+    var next = Model.renameTask(root.state, id, text, Date.now())
+    if (next !== root.state) commit(next, true)
+  }
+
+  function addHabit(name) {
+    if (!root.ready) return
+    var trimmed = String(name || "").trim()
+    if (trimmed === "") return
+    var next = Model.addHabit(root.state, trimmed, Date.now())
+    if (next !== root.state) commit(next, true)
+  }
+  function toggleHabit(id) { if (ready) commit(Model.toggleHabit(root.state, id, Date.now()), true) }
+  function deleteHabit(id) { if (ready) commit(Model.deleteHabit(root.state, id, Date.now()), true) }
+  function renameHabit(id, name) {
+    if (!ready) return
+    var next = Model.renameHabit(root.state, id, name, Date.now())
+    if (next !== root.state) commit(next, true)
+  }
+
+  function setViewForOverlay(open, view) {
+    if (open === true) root.syncDue()
+  }
+
+  // ---- Notifications -------------------------------------------------------
+
+  function sendNotification(title, body) {
+    if (!root.ready || !root.state.settings.notify) return
+    var bin = root.omarchyRoot + "/bin/omarchy-notification-send"
+    Quickshell.execDetached([bin, Model.plain(title, 120), Model.plain(body, 220)])
+  }
+
+  function playChime() {
+    if (!root.ready || !root.state.settings.notify || !root.state.settings.soundEnabled) return
+    Quickshell.execDetached(["/usr/bin/pw-play", "--volume=0.8", "/usr/share/sounds/freedesktop/stereo/complete.oga"])
+  }
+
+  function notifyComplete(previousPhase, mode) {
+    var title = ""
+    var body = ""
+    if (mode === "study") {
+      title = strings.t("notification.studyDone")
+      body = strings.t("notification.studyBody")
+    } else if (previousPhase === "focus") {
+      title = strings.t("notification.focusDone")
+      var nextPhase = root.state.session.phase
+      body = strings.t("notification.focusBody").arg(nextPhase === "long" ? strings.t("phase.long") : strings.t("phase.short"))
+    } else {
+      title = strings.t("notification.breakDone")
+      body = strings.t("notification.breakBody")
+    }
+    sendNotification(title, body)
+    playChime()
+  }
+
+  function notifyStudyFinished() {
+    sendNotification(strings.t("notification.studyDone"), strings.t("notification.studyBody"))
+    playChime()
+  }
+
+  function noteDndBefore(value) {
+    if (!root.ready || !root.committed) return
+    var next = Model.setCommitmentPreDnd(root.state, value, Date.now())
+    if (next !== root.state) commit(next, true)
+  }
+
+  function noteDndHold(before) {
+    if (!root.ready) return
+    var next = Model.setDndHold(root.state, true, before === true, Date.now())
+    if (!next.dndHold.active) return
+    commit(next, true)
+  }
+
+  function clearDndHold() {
+    if (!root.ready) return
+    if (!root.state.dndHold || root.state.dndHold.active !== true) return
+    commit(Model.setDndHold(root.state, false, false, Date.now()), true)
+  }
+
+  function refreshHosts() {
+    hosts.refreshStatus()
+  }
+
+  function notifyAbandoned() {
+    sendNotification(strings.t("notification.abandoned"), strings.t("notification.abandonedBody"))
+  }
+
+  // ---- Controllers ---------------------------------------------------------
+
+  NotifyController {
+    id: notify
+    service: root
+  }
+
+  LockController {
+    id: lock
+    service: root
+  }
+
+  BlockController {
+    id: blocker
+    service: root
+  }
+
+  HostsBlock {
+    id: hosts
+    service: root
+    installedHelperPath: root.hostsInstalledPath
+  }
+
+  AudioController {
+    id: audio
+    service: root
+    helperPath: root.audioHelperPath
+    soundsDir: root.soundsDir
+  }
+
+  Component.onCompleted: {
+    root.alive = true
+    root.loadState()
+  }
+
+  Component.onDestruction: {
+    root.alive = false
+    if (stateWriter.running) stateWriter.signal(15)
+  }
+}
