@@ -26,6 +26,16 @@ Item {
   property int soundSelectedIndex: 0
   property string taskEditId: ""
   property string taskEditDraft: ""
+  property bool taskDragPending: false
+  property bool taskDragging: false
+  property bool taskDragOverCurrent: false
+  property string taskDragId: ""
+  property string taskDragText: ""
+  property string taskDragScreen: ""
+  property real taskDragStartX: 0
+  property real taskDragStartY: 0
+  property real taskDragX: 0
+  property real taskDragY: 0
 
   readonly property bool committed: service ? service.committed === true : false
   readonly property bool breakVisible: service ? service.breakOverlayVisible === true : false
@@ -36,11 +46,18 @@ Item {
   }
   readonly property int shieldTimeSec: service ? (service.state.session.mode === "study" ? service.todayFocusSec : service.remainingSec) : 0
   readonly property bool pausedState: root.committed && !!service && (service.session.status === "paused" || service.session.status === "idle")
+  readonly property bool glass: service ? service.liquidGlass === true : false
   readonly property color accentColor: service && service.accentColor ? service.accentColor : Commons.Color.accent
-  readonly property color dimForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.58)
-  readonly property color panelFill: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.035)
-  readonly property color panelBorder: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.14)
-  readonly property color faintFill: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.10)
+  readonly property color foreground: service && service.themeForeground ? service.themeForeground : Commons.Color.foreground
+  readonly property color glassBase: service && service.glassBase ? service.glassBase : Commons.Color.background
+  readonly property color glassCard: service && service.glassCardColor ? service.glassCardColor : Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, 0.96)
+  readonly property color urgentColor: service && service.urgentColor ? service.urgentColor : Commons.Color.urgent
+  readonly property color selectionTextColor: service && service.selectionTextColor ? service.selectionTextColor : Commons.Color.background
+  readonly property string uiFont: service && service.uiFontFamily ? service.uiFontFamily : Style.font.family
+  readonly property color dimForeground: service && service.dimForeground ? service.dimForeground : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.58)
+  readonly property color panelFill: service && service.panelFill ? service.panelFill : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.035)
+  readonly property color panelBorder: service && service.panelBorder ? service.panelBorder : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.14)
+  readonly property color faintFill: service && service.faintFill ? service.faintFill : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.10)
 
   readonly property var state: service && service.state ? service.state : null
   readonly property var settings: state && state.settings ? state.settings : ({})
@@ -186,6 +203,62 @@ Item {
         root.service.setTask(list[i].text)
         return
       }
+    }
+  }
+
+  function resetTaskDrag() {
+    root.taskDragPending = false
+    root.taskDragging = false
+    root.taskDragOverCurrent = false
+    root.taskDragId = ""
+    root.taskDragText = ""
+    root.taskDragScreen = ""
+    root.taskDragStartX = 0
+    root.taskDragStartY = 0
+    root.taskDragX = 0
+    root.taskDragY = 0
+  }
+
+  function beginTaskDrag(id, text, screenName, px, py) {
+    root.taskDragPending = true
+    root.taskDragging = false
+    root.taskDragOverCurrent = false
+    root.taskDragId = String(id || "")
+    root.taskDragText = String(text || "")
+    root.taskDragScreen = String(screenName || "")
+    root.taskDragStartX = Number(px) || 0
+    root.taskDragStartY = Number(py) || 0
+    root.taskDragX = root.taskDragStartX
+    root.taskDragY = root.taskDragStartY
+  }
+
+  function updateTaskDrag(screenName, px, py, cardX, cardY, cardW, cardH) {
+    if (!root.taskDragPending || root.taskDragScreen !== String(screenName || "")) return
+    if (!root.taskDragging) {
+      var dx = px - root.taskDragStartX
+      var dy = py - root.taskDragStartY
+      if (dx * dx + dy * dy < Style.space(8) * Style.space(8)) return
+      root.taskDragging = true
+    }
+    root.taskDragX = px
+    root.taskDragY = py
+    root.taskDragOverCurrent = px >= cardX && px <= cardX + cardW
+      && py >= cardY && py <= cardY + cardH
+  }
+
+  function finishTaskDrag(screenName, clickId) {
+    if (root.taskDragScreen !== String(screenName || "")) {
+      root.resetTaskDrag()
+      return
+    }
+    var wasDragging = root.taskDragging
+    var dropOnCard = root.taskDragOverCurrent
+    var dragId = root.taskDragId
+    root.resetTaskDrag()
+    if (wasDragging) {
+      if (dropOnCard && dragId) root.setActiveTask(dragId)
+    } else if (clickId) {
+      root.setActiveTask(clickId)
     }
   }
 
@@ -356,11 +429,12 @@ Item {
       readonly property real soundChipWidth: Math.max(Style.space(40),
         Math.floor((panelWidth - panelPadding * 2 - soundChipGap * 3) / 4))
       readonly property real heroTimerSize: Math.max(Style.font.displayLarge, Math.round(heroWidth * 0.235))
+      readonly property bool dragOverCurrent: root.taskDragOverCurrent && root.taskDragScreen === screenName
 
       screen: modelData
       visible: root.anyShield
       color: "transparent"
-      exclusionMode: ExclusionMode.Normal
+      exclusionMode: ExclusionMode.Ignore
       WlrLayershell.namespace: "thepathless-omafocus-shield"
       WlrLayershell.layer: WlrLayer.Overlay
       WlrLayershell.keyboardFocus: (ownsKeyboard || ownsBreakKeys) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
@@ -374,7 +448,13 @@ Item {
 
       onOwnsKeyboardChanged: {
         if (!ownsKeyboard && root.holding && root.holdScreen === screenName) root.cancelHold()
+        if (!ownsKeyboard) root.resetTaskDrag()
         if (ownsKeyboard || ownsBreakKeys) keyCatcher.forceActiveFocus()
+      }
+
+      Connections {
+        target: root
+        function onCommittedChanged() { if (!root.committed) root.resetTaskDrag() }
       }
 
       ShortcutInhibitor {
@@ -384,12 +464,22 @@ Item {
 
       Rectangle {
         anchors.fill: parent
-        color: Commons.Color.background
+        color: root.glass
+          ? root.service.glassShieldColor
+          : Commons.Color.background
       }
 
       Rectangle {
         anchors.fill: parent
-        color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.03)
+        visible: !root.glass
+        color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.03)
+      }
+
+      GlassSheen {
+        anchors.fill: parent
+        service: root.service
+        strength: root.service ? Math.max(0.75, Math.min(1.2, root.service.glowFactor)) : 1
+        visible: root.glass
       }
 
       MouseArea {
@@ -552,7 +642,7 @@ Item {
           text: strings.t("break.eyebrow")
           horizontalAlignment: Text.AlignHCenter
           color: root.accentColor
-          font.family: Style.font.family
+          font.family: root.uiFont
           font.pixelSize: Style.font.title
           font.bold: true
           font.letterSpacing: 2
@@ -563,8 +653,8 @@ Item {
           textFormat: Text.PlainText
           text: strings.t(Model.phaseLabelKey(root.service.state.session.phase))
           horizontalAlignment: Text.AlignHCenter
-          color: Commons.Color.foreground
-          font.family: Style.font.family
+          color: root.foreground
+          font.family: root.uiFont
           font.pixelSize: Style.font.heading
         }
 
@@ -574,7 +664,7 @@ Item {
           text: Model.formatTime(root.shieldTimeSec)
           horizontalAlignment: Text.AlignHCenter
           color: root.accentColor
-          font.family: Style.font.family
+          font.family: root.uiFont
           font.pixelSize: Math.max(Style.font.displayLarge, Math.round(parent.width * 0.28))
           font.bold: true
         }
@@ -584,8 +674,8 @@ Item {
           textFormat: Text.PlainText
           text: root.service.state.session.task.length > 0 ? root.service.state.session.task : strings.t("break.noTask")
           horizontalAlignment: Text.AlignHCenter
-          color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.72)
-          font.family: Style.font.family
+          color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.72)
+          font.family: root.uiFont
           font.pixelSize: Style.font.title
           elide: Text.ElideRight
           wrapMode: Text.WordWrap
@@ -597,8 +687,8 @@ Item {
           textFormat: Text.PlainText
           text: strings.t("break.hint")
           horizontalAlignment: Text.AlignHCenter
-          color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.55)
-          font.family: Style.font.family
+          color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.55)
+          font.family: root.uiFont
           font.pixelSize: Style.font.bodySmall
           wrapMode: Text.WordWrap
         }
@@ -606,6 +696,7 @@ Item {
 
       // Commitment console.
       Item {
+        id: consoleRoot
         anchors.fill: parent
         visible: root.committed
 
@@ -617,7 +708,7 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           width: shieldWin.panelWidth
           height: shieldWin.panelHeight
-          radius: Style.space(14)
+          radius: root.glass ? Style.space(22) : Style.space(14)
           color: root.panelFill
           border.width: Math.max(1, Style.space(1))
           border.color: root.focusArea === "tasks" ? root.accentColor : root.panelBorder
@@ -641,8 +732,8 @@ Item {
             anchors.leftMargin: shieldWin.panelPadding
             textFormat: Text.PlainText
             text: strings.t("lock.tasks") + "  " + root.taskStats.done + "/" + root.taskStats.total
-            color: root.focusArea === "tasks" ? root.accentColor : Commons.Color.foreground
-            font.family: Style.font.family
+            color: root.focusArea === "tasks" ? root.accentColor : root.foreground
+            font.family: root.uiFont
             font.pixelSize: Style.font.title
             font.bold: true
           }
@@ -676,7 +767,7 @@ Item {
               textFormat: Text.PlainText
               text: strings.t("lock.noTasks")
               color: root.dimForeground
-              font.family: Style.font.family
+              font.family: root.uiFont
               font.pixelSize: Style.font.bodySmall
               wrapMode: Text.WordWrap
             }
@@ -697,7 +788,7 @@ Item {
 
                   width: taskColumn.width
                   height: shieldWin.taskRowHeight
-                  radius: Style.space(6)
+                  radius: root.glass ? Style.space(10) : Style.space(6)
                   color: selected
                     ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.13)
                     : (isCurrent ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.06) : "transparent")
@@ -705,15 +796,30 @@ Item {
                   border.color: selected ? root.accentColor : "transparent"
 
                   MouseArea {
+                    id: taskRowMouse
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton
-                    onClicked: {
+                    preventStealing: true
+                    onPressed: function(mouse) {
                       root.focusArea = "tasks"
-                      root.setActiveTask(taskRow.modelData.id)
+                      root.taskSelectedIndex = taskRow.index
                       if (taskAddInput.activeFocus) taskAddInput.focus = false
                       if (taskEditInput.activeFocus) taskEditInput.focus = false
+                      var p = taskRow.mapToItem(consoleRoot, mouse.x, mouse.y)
+                      root.beginTaskDrag(taskRow.modelData.id, taskRow.modelData.text, shieldWin.screenName, p.x, p.y)
+                    }
+                    onPositionChanged: function(mouse) {
+                      if (!taskRowMouse.pressed || !root.taskDragPending) return
+                      var p = taskRow.mapToItem(consoleRoot, mouse.x, mouse.y)
+                      var cardPos = currentTaskCard.mapToItem(consoleRoot, 0, 0)
+                      root.updateTaskDrag(shieldWin.screenName, p.x, p.y,
+                        cardPos.x, cardPos.y, currentTaskCard.width, currentTaskCard.height)
+                    }
+                    onReleased: function(mouse) {
+                      root.finishTaskDrag(shieldWin.screenName, taskRow.modelData.id)
                       keyCatcher.forceActiveFocus()
                     }
+                    onCanceled: root.resetTaskDrag()
                   }
 
                   Rectangle {
@@ -735,7 +841,7 @@ Item {
                       textFormat: Text.PlainText
                       text: taskRow.modelData.done ? "x" : ""
                       color: root.accentColor
-                      font.family: Style.font.family
+                      font.family: root.uiFont
                       font.pixelSize: Style.font.caption
                       font.bold: true
                     }
@@ -763,7 +869,7 @@ Item {
                     textFormat: Text.PlainText
                     text: strings.t("lock.taskActive")
                     color: root.accentColor
-                    font.family: Style.font.family
+                    font.family: root.uiFont
                     font.pixelSize: Style.font.caption
                     font.bold: true
                   }
@@ -776,14 +882,16 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: taskRow.modelData.text
-                    color: taskRow.modelData.done ? root.dimForeground : Commons.Color.foreground
-                    font.family: Style.font.family
+                    color: taskRow.modelData.done ? root.dimForeground : root.foreground
+                    font.family: root.uiFont
                     font.pixelSize: Style.font.bodySmall
                     font.strikeout: taskRow.modelData.done
                     elide: Text.ElideRight
                   }
 
                   Button {
+                    radius: root.glass ? height / 2 : Style.cornerRadius
+                    fontFamily: root.uiFont
                     id: taskEditButton
                     anchors.right: parent.right
                     anchors.rightMargin: Style.space(4)
@@ -827,7 +935,7 @@ Item {
             Rectangle {
               width: parent.width - taskSaveButton.width - taskCancelButton.width - Style.space(8)
               height: parent.height
-              radius: Style.space(7)
+              radius: root.glass ? Style.space(12) : Style.space(7)
               color: root.panelFill
               border.width: Math.max(1, Style.space(1))
               border.color: taskEditInput.activeFocus ? root.accentColor : root.panelBorder
@@ -838,10 +946,10 @@ Item {
                 anchors.leftMargin: Style.space(8)
                 anchors.rightMargin: Style.space(8)
                 verticalAlignment: TextInput.AlignVCenter
-                color: Commons.Color.foreground
+                color: root.foreground
                 selectionColor: root.accentColor
-                selectedTextColor: Commons.Color.background
-                font.family: Style.font.family
+                selectedTextColor: root.selectionTextColor
+                font.family: root.uiFont
                 font.pixelSize: Style.font.bodySmall
                 clip: true
                 selectByMouse: true
@@ -876,6 +984,8 @@ Item {
               }
             }
             Button {
+              radius: root.glass ? height / 2 : Style.cornerRadius
+              fontFamily: root.uiFont
               id: taskSaveButton
               focusable: false
               bordered: true
@@ -889,6 +999,8 @@ Item {
               }
             }
             Button {
+              radius: root.glass ? height / 2 : Style.cornerRadius
+              fontFamily: root.uiFont
               id: taskCancelButton
               focusable: false
               bordered: false
@@ -917,7 +1029,7 @@ Item {
             Rectangle {
               width: parent.width - taskAddButton.width - Style.space(4)
               height: parent.height
-              radius: Style.space(7)
+              radius: root.glass ? Style.space(12) : Style.space(7)
               color: root.panelFill
               border.width: Math.max(1, Style.space(1))
               border.color: taskAddInput.activeFocus ? root.accentColor : root.panelBorder
@@ -931,8 +1043,8 @@ Item {
                 visible: taskAddInput.text.length === 0
                 textFormat: Text.PlainText
                 text: strings.t("lock.addPlaceholder")
-                color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.42)
-                font.family: Style.font.family
+                color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.42)
+                font.family: root.uiFont
                 font.pixelSize: Style.font.bodySmall
                 elide: Text.ElideRight
               }
@@ -942,10 +1054,10 @@ Item {
                 anchors.leftMargin: Style.space(8)
                 anchors.rightMargin: Style.space(8)
                 verticalAlignment: TextInput.AlignVCenter
-                color: Commons.Color.foreground
+                color: root.foreground
                 selectionColor: root.accentColor
-                selectedTextColor: Commons.Color.background
-                font.family: Style.font.family
+                selectedTextColor: root.selectionTextColor
+                font.family: root.uiFont
                 font.pixelSize: Style.font.bodySmall
                 clip: true
                 selectByMouse: true
@@ -981,6 +1093,8 @@ Item {
               }
             }
             Button {
+              radius: root.glass ? height / 2 : Style.cornerRadius
+              fontFamily: root.uiFont
               id: taskAddButton
               focusable: false
               bordered: true
@@ -1008,7 +1122,7 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           width: shieldWin.panelWidth
           height: shieldWin.panelHeight
-          radius: Style.space(14)
+          radius: root.glass ? Style.space(22) : Style.space(14)
           color: root.panelFill
           border.width: Math.max(1, Style.space(1))
           border.color: root.focusArea === "ambient" ? root.accentColor : root.panelBorder
@@ -1032,8 +1146,8 @@ Item {
             anchors.leftMargin: shieldWin.panelPadding
             textFormat: Text.PlainText
             text: strings.t("lock.ambient")
-            color: root.focusArea === "ambient" ? root.accentColor : Commons.Color.foreground
-            font.family: Style.font.family
+            color: root.focusArea === "ambient" ? root.accentColor : root.foreground
+            font.family: root.uiFont
             font.pixelSize: Style.font.title
             font.bold: true
           }
@@ -1067,7 +1181,7 @@ Item {
               textFormat: Text.PlainText
               text: strings.t("lock.noSounds")
               color: root.dimForeground
-              font.family: Style.font.family
+              font.family: root.uiFont
               font.pixelSize: Style.font.bodySmall
               wrapMode: Text.WordWrap
             }
@@ -1135,8 +1249,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: modelData.label
-                    color: modelData.active || selected ? Commons.Color.foreground : root.dimForeground
-                    font.family: Style.font.family
+                    color: modelData.active || selected ? root.foreground : root.dimForeground
+                    font.family: root.uiFont
                     font.pixelSize: Style.font.caption
                     font.bold: modelData.active || selected
                     elide: Text.ElideRight
@@ -1171,13 +1285,15 @@ Item {
             spacing: Style.space(5)
 
             Button {
+              radius: root.glass ? height / 2 : Style.cornerRadius
+              fontFamily: root.uiFont
               id: masterMuteButton
               focusable: false
               bordered: true
               selected: root.audioLive
               text: root.audioLive ? strings.t("lock.mute") : strings.t("lock.unmute")
               fontSize: Style.font.caption
-              foreground: root.audioLive ? root.accentColor : Commons.Color.foreground
+              foreground: root.audioLive ? root.accentColor : root.foreground
               accent: root.accentColor
               onClicked: {
                 root.focusArea = "ambient"
@@ -1192,7 +1308,7 @@ Item {
               textFormat: Text.PlainText
               text: root.masterVolume + "%"
               color: root.dimForeground
-              font.family: Style.font.family
+              font.family: root.uiFont
               font.pixelSize: Style.font.caption
               width: Style.space(34)
               horizontalAlignment: Text.AlignRight
@@ -1202,11 +1318,13 @@ Item {
             Item { width: Style.space(1); height: 1 }
 
             Button {
+              radius: root.glass ? height / 2 : Style.cornerRadius
+              fontFamily: root.uiFont
               focusable: false
               bordered: true
               text: "-"
               fontSize: Style.font.caption
-              foreground: Commons.Color.foreground
+              foreground: root.foreground
               accent: root.accentColor
               onClicked: {
                 root.focusArea = "ambient"
@@ -1215,11 +1333,13 @@ Item {
               }
             }
             Button {
+              radius: root.glass ? height / 2 : Style.cornerRadius
+              fontFamily: root.uiFont
               focusable: false
               bordered: true
               text: "+"
               fontSize: Style.font.caption
-              foreground: Commons.Color.foreground
+              foreground: root.foreground
               accent: root.accentColor
               onClicked: {
                 root.focusArea = "ambient"
@@ -1242,8 +1362,8 @@ Item {
             textFormat: Text.PlainText
             text: strings.t("lock.eyebrow")
             horizontalAlignment: Text.AlignHCenter
-            color: Commons.Color.urgent
-            font.family: Style.font.family
+            color: root.urgentColor
+            font.family: root.uiFont
             font.pixelSize: Style.font.title
             font.bold: true
             font.letterSpacing: 2
@@ -1254,8 +1374,8 @@ Item {
             textFormat: Text.PlainText
             text: root.state.session.mode === "study" ? strings.t("mode.study") : strings.t(Model.phaseLabelKey(root.state.session.phase))
             horizontalAlignment: Text.AlignHCenter
-            color: Commons.Color.foreground
-            font.family: Style.font.family
+            color: root.foreground
+            font.family: root.uiFont
             font.pixelSize: Style.font.heading
           }
 
@@ -1264,8 +1384,8 @@ Item {
             textFormat: Text.PlainText
             text: root.pausedState ? strings.t("lock.paused") : strings.t("lock.focusing")
             horizontalAlignment: Text.AlignHCenter
-            color: root.pausedState ? root.accentColor : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.65)
-            font.family: Style.font.family
+            color: root.pausedState ? root.accentColor : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.65)
+            font.family: root.uiFont
             font.pixelSize: Style.font.bodySmall
             font.letterSpacing: 1
           }
@@ -1275,8 +1395,8 @@ Item {
             textFormat: Text.PlainText
             text: Model.formatTime(root.shieldTimeSec)
             horizontalAlignment: Text.AlignHCenter
-            color: Commons.Color.urgent
-            font.family: Style.font.family
+            color: root.glass ? root.foreground : root.urgentColor
+            font.family: root.uiFont
             font.pixelSize: shieldWin.heroTimerSize
             font.bold: true
           }
@@ -1292,14 +1412,19 @@ Item {
           }
 
           Rectangle {
+            id: currentTaskCard
             width: parent.width
-            height: taskHeading.height + currentTaskText.height + Style.space(18)
-            radius: Style.space(10)
-            color: root.panelFill
-            border.width: Math.max(1, Style.space(1))
-            border.color: root.sessionTask.length > 0
-              ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.34)
-              : root.panelBorder
+            height: taskHeading.height + currentTaskText.height + taskDropHint.height + Style.space(22)
+            radius: root.glass ? Style.space(16) : Style.space(10)
+            color: shieldWin.dragOverCurrent
+              ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
+              : root.panelFill
+            border.width: shieldWin.dragOverCurrent ? Math.max(1, Style.space(2)) : Math.max(1, Style.space(1))
+            border.color: shieldWin.dragOverCurrent
+              ? root.accentColor
+              : (root.sessionTask.length > 0
+                ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.34)
+                : root.panelBorder)
 
             Text {
               id: taskHeading
@@ -1309,7 +1434,7 @@ Item {
               textFormat: Text.PlainText
               text: strings.t("lock.currentTask")
               color: root.accentColor
-              font.family: Style.font.family
+              font.family: root.uiFont
               font.pixelSize: Style.font.caption
               font.bold: true
               font.letterSpacing: 2
@@ -1327,13 +1452,25 @@ Item {
               text: root.sessionTask.length > 0 ? root.sessionTask : strings.t("lock.pickTask")
               horizontalAlignment: Text.AlignHCenter
               color: root.sessionTask.length > 0
-                ? Commons.Color.foreground
-                : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.58)
-              font.family: Style.font.family
+                ? root.foreground
+                : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.58)
+              font.family: root.uiFont
               font.pixelSize: Style.font.title
               elide: Text.ElideRight
               wrapMode: Text.WordWrap
               maximumLineCount: 2
+            }
+
+            Text {
+              id: taskDropHint
+              anchors.top: currentTaskText.bottom
+              anchors.topMargin: Style.space(3)
+              anchors.horizontalCenter: parent.horizontalCenter
+              textFormat: Text.PlainText
+              text: shieldWin.dragOverCurrent ? strings.t("lock.dropToFocus") : strings.t("lock.dragTaskHint")
+              color: shieldWin.dragOverCurrent ? root.accentColor : root.dimForeground
+              font.family: root.uiFont
+              font.pixelSize: Style.font.caption
             }
           }
 
@@ -1342,8 +1479,8 @@ Item {
             textFormat: Text.PlainText
             text: root.pausedState ? strings.t("lock.hintPaused") : strings.t("lock.hint")
             horizontalAlignment: Text.AlignHCenter
-            color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.55)
-            font.family: Style.font.family
+            color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.55)
+            font.family: root.uiFont
             font.pixelSize: Style.font.bodySmall
             wrapMode: Text.WordWrap
           }
@@ -1353,7 +1490,7 @@ Item {
             height: Style.space(8)
             anchors.horizontalCenter: parent.horizontalCenter
             radius: height / 2
-            color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.14)
+            color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.14)
 
             Rectangle {
               anchors.left: parent.left
@@ -1361,7 +1498,7 @@ Item {
               anchors.bottom: parent.bottom
               width: parent.width * Math.max(0, Math.min(1, root.holdProgress))
               radius: parent.radius
-              color: Commons.Color.urgent
+              color: root.urgentColor
               visible: root.holding
             }
           }
@@ -1371,8 +1508,8 @@ Item {
             textFormat: Text.PlainText
             text: root.holding ? strings.t("lock.holding") : strings.t("lock.holdPrompt")
             horizontalAlignment: Text.AlignHCenter
-            color: root.holding ? Commons.Color.urgent : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.45)
-            font.family: Style.font.family
+            color: root.holding ? root.urgentColor : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.45)
+            font.family: root.uiFont
             font.pixelSize: Style.font.bodySmall
             visible: root.committed
           }
@@ -1386,10 +1523,40 @@ Item {
           textFormat: Text.PlainText
           text: strings.t("lock.controlsHint")
           horizontalAlignment: Text.AlignHCenter
-          color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.45)
-          font.family: Style.font.family
+          color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.45)
+          font.family: root.uiFont
           font.pixelSize: Style.font.caption
           elide: Text.ElideRight
+        }
+
+        Rectangle {
+          id: taskDragGhost
+          visible: root.taskDragging && root.taskDragScreen === shieldWin.screenName
+          z: 200
+          width: Math.min(Style.space(280),
+            Math.max(Style.space(120), taskDragGhostLabel.implicitWidth + Style.space(26)))
+          height: Style.space(32)
+          radius: height / 2
+          x: root.taskDragX - width / 2
+          y: root.taskDragY - height / 2
+          color: root.glass
+            ? Qt.rgba(root.glassBase.r, root.glassBase.g, root.glassBase.b, 0.94)
+            : Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, 0.96)
+          border.width: Math.max(1, Style.space(1))
+          border.color: root.accentColor
+          opacity: 0.94
+          Text {
+            id: taskDragGhostLabel
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, taskDragGhost.width - Style.space(20))
+            textFormat: Text.PlainText
+            text: root.taskDragText
+            color: root.foreground
+            font.family: root.uiFont
+            font.pixelSize: Style.font.bodySmall
+            font.bold: true
+            elide: Text.ElideRight
+          }
         }
       }
     }

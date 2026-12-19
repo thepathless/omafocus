@@ -1,8 +1,10 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import qs.Commons as Commons
 import "Model.js" as Model
+import "Theme.js" as Theme
 import "controllers"
 
 // Single owner of persistent workspace state and side effects. BarWidget and
@@ -62,15 +64,75 @@ Item {
   readonly property int displaySec: state.session.mode === "study" ? todayFocusSec : remainingSec
   readonly property bool audioActive: ready && state.settings.soundEnabled === true && root.audioStarted
   readonly property var appearance: state.settings && state.settings.appearance ? state.settings.appearance : Model.defaultAppearance()
+  readonly property bool liquidGlass: root.appearance.theme === "liquid-glass"
+  readonly property bool lightMode: {
+    var c = Commons.Color.background
+    return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 0.55
+  }
+  readonly property var glassPalette: Theme.palette("liquid-glass", root.lightMode)
+  function glassColor(key, alpha) {
+    var p = root.glassPalette
+    var raw = p && typeof p[key] === "string" ? p[key] : ""
+    if (!raw || raw.length < 7) return Qt.rgba(0, 0, 0, alpha === undefined ? 1 : alpha)
+    return Qt.rgba(
+      parseInt(raw.slice(1, 3), 16) / 255,
+      parseInt(raw.slice(3, 5), 16) / 255,
+      parseInt(raw.slice(5, 7), 16) / 255,
+      alpha === undefined ? 1 : Math.max(0, Math.min(1, Number(alpha) || 0))
+    )
+  }
+  function alphaColor(color, alpha) {
+    return Qt.rgba(color.r, color.g, color.b, Math.max(0, Math.min(1, Number(alpha) || 0)))
+  }
   readonly property color accentColor: {
     var a = root.appearance
-    if (a.accent === "warning") return Commons.Color.warning
-    if (a.accent === "urgent") return Commons.Color.urgent
+    if (a.accent === "warning") return root.liquidGlass ? root.glassColor("yellow") : Commons.Color.warning
+    if (a.accent === "urgent") return root.liquidGlass ? root.glassColor("red") : Commons.Color.urgent
     if (a.accent === "custom") return root.colorFromHex(a.customAccent)
-    return Commons.Color.accent
+    return root.liquidGlass ? root.glassColor("accent") : Commons.Color.accent
   }
+  readonly property color urgentColor: root.liquidGlass ? root.glassColor("red") : Commons.Color.urgent
+  readonly property color warningColor: root.liquidGlass ? root.glassColor("yellow") : Commons.Color.warning
+  readonly property color themeForeground: root.liquidGlass ? root.glassColor("foreground") : Commons.Color.foreground
+  readonly property color themeBackground: root.liquidGlass ? root.glassColor("background") : Commons.Color.background
+  readonly property color dimForeground: root.liquidGlass
+    ? root.alphaColor(root.themeForeground, root.glassPalette.dimAlpha)
+    : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.60)
+  readonly property color faintForeground: root.liquidGlass
+    ? root.alphaColor(root.themeForeground, root.glassPalette.faintAlpha)
+    : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.14)
+  readonly property color panelFill: root.liquidGlass
+    ? root.glassColor("panel", root.glassPalette.panelAlpha)
+    : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.04)
+  readonly property color panelBorder: root.liquidGlass
+    ? root.glassColor("panelBorder", root.glassPalette.panelBorderAlpha)
+    : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.14)
+  readonly property color faintFill: root.liquidGlass
+    ? root.alphaColor(root.themeForeground, root.glassPalette.faintAlpha)
+    : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.10)
+  readonly property color placeholderColor: root.liquidGlass
+    ? root.alphaColor(root.themeForeground, 0.42)
+    : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.42)
+  readonly property color selectionTextColor: root.liquidGlass ? root.glassColor("panel") : Commons.Color.background
+  readonly property color glassRim: root.liquidGlass ? root.glassColor("rim", root.glassPalette.rimAlpha) : root.panelBorder
+  readonly property color glassBase: root.liquidGlass ? root.glassColor("base") : Commons.Color.background
+  readonly property color glassBlue: root.glassColor("blue")
+  readonly property color glassIndigo: root.glassColor("indigo")
+  readonly property color glassPurple: root.glassColor("purple")
+  readonly property color glassCyan: root.glassColor("cyan")
+  readonly property color glassPink: root.glassColor("pink")
+  readonly property string uiFontFamily: root.liquidGlass ? Theme.fontFamily("liquid-glass") : Style.font.family
   readonly property real glowFactor: Math.max(0, Math.min(1.8, (Number(root.appearance.glow) || 0) / 55))
   readonly property real surfaceAlpha: Math.max(0.55, Math.min(1, (Number(root.appearance.opacity) || 98) / 100))
+  readonly property real glassOpacityRatio: Math.max(0, Math.min(1, ((Number(root.appearance.opacity) || 98) - 55) / 45))
+  readonly property real glassCardAlpha: root.liquidGlass
+    ? 0.10 + 0.26 * root.glassOpacityRatio
+    : root.surfaceAlpha
+  readonly property real glassShieldAlpha: root.liquidGlass
+    ? 0.16 + 0.28 * root.glassOpacityRatio
+    : root.surfaceAlpha
+  readonly property color glassCardColor: root.alphaColor(root.glassBase, root.glassCardAlpha)
+  readonly property color glassShieldColor: root.alphaColor(root.glassBase, root.glassShieldAlpha)
   readonly property int eqIntensity: Math.max(0, Math.min(100, Number(root.appearance.eqIntensity) || 0))
   readonly property bool visualizerActive: root.appearance.eqVisualizer !== false && (root.running || root.committed)
   readonly property real progressValue: state.session.mode === "study" && state.session.totalSec <= 0

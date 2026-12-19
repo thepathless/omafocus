@@ -8,15 +8,21 @@ import "../Model.js" as Model
 Item {
   id: view
   property var service: null
+  readonly property bool glass: service ? service.liquidGlass === true : false
+  readonly property color foreground: service && service.themeForeground ? service.themeForeground : Commons.Color.foreground
+  readonly property color urgentColor: service && service.urgentColor ? service.urgentColor : Commons.Color.urgent
+  readonly property color warningColor: service && service.warningColor ? service.warningColor : Commons.Color.warning
+  readonly property color selectionTextColor: service && service.selectionTextColor ? service.selectionTextColor : Commons.Color.background
+  readonly property string uiFont: service && service.uiFontFamily ? service.uiFontFamily : Style.font.family
   property var returnFocus: null
   readonly property color accentColor: service && service.accentColor ? service.accentColor : Commons.Color.accent
 
   readonly property var state: service && service.state ? service.state : Model.defaultState(Date.now())
   readonly property var flat: Model.visibleTasks(state.tasks)
   readonly property var counts: Model.taskCounts(state.tasks)
-  readonly property color dimForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.60)
-  readonly property color panelFill: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.04)
-  readonly property color panelBorder: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.14)
+  readonly property color dimForeground: service && service.dimForeground ? service.dimForeground : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.60)
+  readonly property color panelFill: service && service.panelFill ? service.panelFill : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.04)
+  readonly property color panelBorder: service && service.panelBorder ? service.panelBorder : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.14)
 
   property var strings: Commons.Translations { directory: Qt.resolvedUrl("../i18n") }
   property string parentId: ""
@@ -121,8 +127,8 @@ Item {
       Text {
         textFormat: Text.PlainText
         text: view.strings.t("tasks.title")
-        color: Commons.Color.foreground
-        font.family: Style.font.family
+        color: view.foreground
+        font.family: view.uiFont
         font.pixelSize: Style.font.title
         font.bold: true
       }
@@ -131,7 +137,7 @@ Item {
         textFormat: Text.PlainText
         text: view.strings.t("tasks.doneCount").arg(view.counts.done).arg(view.counts.total)
         color: view.dimForeground
-        font.family: Style.font.family
+        font.family: view.uiFont
         font.pixelSize: Style.font.bodySmall
       }
     }
@@ -139,7 +145,7 @@ Item {
     Rectangle {
       width: parent.width
       height: Style.space(44)
-      radius: Style.cornerRadius
+      radius: view.glass ? Style.space(20) : Style.cornerRadius
       color: view.panelFill
       border.width: Math.max(1, Style.space(1))
       border.color: view.panelBorder
@@ -154,8 +160,8 @@ Item {
         text: view.strings.t("tasks.placeholder")
         visible: taskInput.text.length === 0
         elide: Text.ElideRight
-        color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.42)
-        font.family: Style.font.family
+        color: Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.42)
+        font.family: view.uiFont
         font.pixelSize: Style.font.title
       }
 
@@ -168,10 +174,10 @@ Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         verticalAlignment: TextInput.AlignVCenter
-        color: Commons.Color.foreground
+        color: view.foreground
         selectionColor: view.accentColor
-        selectedTextColor: Commons.Color.background
-        font.family: Style.font.family
+        selectedTextColor: view.selectionTextColor
+        font.family: view.uiFont
         font.pixelSize: Style.font.title
         maximumLength: Model.MAX_TASK_LENGTH
         selectByMouse: true
@@ -188,6 +194,8 @@ Item {
       }
 
       Button {
+        radius: view.glass ? height / 2 : Style.cornerRadius
+        fontFamily: view.uiFont
         id: addButton
         anchors.right: parent.right
         anchors.rightMargin: Style.space(8)
@@ -210,20 +218,22 @@ Item {
         textFormat: Text.PlainText
         text: view.parentText
         color: view.parentId && view.parentValid ? view.accentColor : view.dimForeground
-        font.family: Style.font.family
+        font.family: view.uiFont
         font.pixelSize: Style.font.caption
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
         width: Math.min(implicitWidth, parent.width - clearParentButton.width - Style.space(8))
       }
       Button {
+        radius: view.glass ? height / 2 : Style.cornerRadius
+        fontFamily: view.uiFont
         id: clearParentButton
         visible: view.parentId.length > 0
         focusable: false
         bordered: true
         text: view.strings.t("action.clearParent")
         fontSize: Style.font.caption
-        foreground: Commons.Color.foreground
+        foreground: view.foreground
         accent: view.accentColor
         onClicked: {
           view.parentId = ""
@@ -258,7 +268,7 @@ Item {
           visible: view.flat.length === 0
           text: view.strings.t("tasks.empty")
           color: view.dimForeground
-          font.family: Style.font.family
+          font.family: view.uiFont
           font.pixelSize: Style.font.bodySmall
         }
 
@@ -273,7 +283,7 @@ Item {
             readonly property bool selected: view.selectedIndex === index
             width: taskColumn.width
             height: Style.space(40)
-            radius: Style.space(7)
+            radius: view.glass ? Style.space(11) : Style.space(7)
             color: selectedParent
               ? Qt.rgba(view.accentColor.r, view.accentColor.g, view.accentColor.b, 0.12)
               : (selected || editing ? Qt.rgba(view.accentColor.r, view.accentColor.g, view.accentColor.b, 0.075) : (editing ? view.panelFill : "transparent"))
@@ -297,6 +307,8 @@ Item {
               spacing: Style.space(6)
 
               Button {
+                radius: view.glass ? height / 2 : Style.cornerRadius
+                fontFamily: view.uiFont
                 visible: taskRow.modelData.childCount > 0
                 focusable: false
                 bordered: false
@@ -315,11 +327,13 @@ Item {
                 height: Style.space(1)
               }
               Button {
+                radius: view.glass ? height / 2 : Style.cornerRadius
+                fontFamily: view.uiFont
                 focusable: false
                 bordered: true
                 text: taskRow.modelData.done ? "[x]" : "[ ]"
                 fontSize: Style.font.caption
-                foreground: taskRow.modelData.done ? view.accentColor : Commons.Color.foreground
+                foreground: taskRow.modelData.done ? view.accentColor : view.foreground
                 accent: view.accentColor
                 onClicked: {
                   if (view.service) view.service.toggleTask(taskRow.modelData.id)
@@ -337,6 +351,8 @@ Item {
               spacing: Style.space(4)
 
               Button {
+                radius: view.glass ? height / 2 : Style.cornerRadius
+                fontFamily: view.uiFont
                 focusable: false
                 bordered: false
                 text: view.strings.t("action.cancel")
@@ -346,6 +362,8 @@ Item {
                 onClicked: view.cancelEdit()
               }
               Button {
+                radius: view.glass ? height / 2 : Style.cornerRadius
+                fontFamily: view.uiFont
                 focusable: false
                 bordered: true
                 text: view.strings.t("action.save")
@@ -365,6 +383,8 @@ Item {
               spacing: Style.space(2)
 
               Button {
+                radius: view.glass ? height / 2 : Style.cornerRadius
+                fontFamily: view.uiFont
                 focusable: false
                 bordered: false
                 text: view.strings.t("action.edit")
@@ -377,6 +397,8 @@ Item {
                 }
               }
               Button {
+                radius: view.glass ? height / 2 : Style.cornerRadius
+                fontFamily: view.uiFont
                 focusable: false
                 bordered: false
                 text: view.strings.t("action.subtask")
@@ -389,6 +411,8 @@ Item {
                 }
               }
               Button {
+                radius: view.glass ? height / 2 : Style.cornerRadius
+                fontFamily: view.uiFont
                 focusable: false
                 bordered: false
                 text: view.strings.t("action.delete")
@@ -412,10 +436,10 @@ Item {
               anchors.top: parent.top
               anchors.bottom: parent.bottom
               verticalAlignment: TextInput.AlignVCenter
-              color: Commons.Color.foreground
+              color: view.foreground
               selectionColor: view.accentColor
-              selectedTextColor: Commons.Color.background
-              font.family: Style.font.family
+              selectedTextColor: view.selectionTextColor
+              font.family: view.uiFont
               font.pixelSize: Style.font.body
               maximumLength: Model.MAX_TASK_LENGTH
               selectByMouse: true
@@ -441,8 +465,8 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               textFormat: Text.PlainText
               text: taskRow.modelData.text
-              color: taskRow.modelData.done ? view.dimForeground : Commons.Color.foreground
-              font.family: Style.font.family
+              color: taskRow.modelData.done ? view.dimForeground : view.foreground
+              font.family: view.uiFont
               font.pixelSize: Style.font.body
               font.strikeout: taskRow.modelData.done
               elide: Text.ElideRight

@@ -8,6 +8,12 @@ import "../Model.js" as Model
 Item {
   id: view
   property var service: null
+  readonly property bool glass: service ? service.liquidGlass === true : false
+  readonly property color foreground: service && service.themeForeground ? service.themeForeground : Commons.Color.foreground
+  readonly property color urgentColor: service && service.urgentColor ? service.urgentColor : Commons.Color.urgent
+  readonly property color warningColor: service && service.warningColor ? service.warningColor : Commons.Color.warning
+  readonly property color selectionTextColor: service && service.selectionTextColor ? service.selectionTextColor : Commons.Color.background
+  readonly property string uiFont: service && service.uiFontFamily ? service.uiFontFamily : Style.font.family
   property var returnFocus: null
   readonly property color accentColor: service && service.accentColor ? service.accentColor : Commons.Color.accent
 
@@ -31,10 +37,10 @@ Item {
     }
     return out
   }
-  readonly property color dimForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.60)
-  readonly property color faintForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.14)
-  readonly property color panelFill: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.04)
-  readonly property color panelBorder: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.14)
+  readonly property color dimForeground: service && service.dimForeground ? service.dimForeground : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.60)
+  readonly property color faintForeground: service && service.faintForeground ? service.faintForeground : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.14)
+  readonly property color panelFill: service && service.panelFill ? service.panelFill : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.04)
+  readonly property color panelBorder: service && service.panelBorder ? service.panelBorder : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.14)
 
   property var strings: Commons.Translations { directory: Qt.resolvedUrl("../i18n") }
   property string editingId: ""
@@ -110,8 +116,8 @@ Item {
     Text {
       textFormat: Text.PlainText
       text: view.strings.t("habits.title")
-      color: Commons.Color.foreground
-      font.family: Style.font.family
+      color: view.foreground
+      font.family: view.uiFont
       font.pixelSize: Style.font.title
       font.bold: true
     }
@@ -119,7 +125,7 @@ Item {
     Rectangle {
       width: parent.width
       height: Style.space(44)
-      radius: Style.cornerRadius
+      radius: view.glass ? Style.space(20) : Style.cornerRadius
       color: view.panelFill
       border.width: Math.max(1, Style.space(1))
       border.color: view.panelBorder
@@ -134,8 +140,8 @@ Item {
         text: view.strings.t("habits.placeholder")
         visible: habitInput.text.length === 0
         elide: Text.ElideRight
-        color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.42)
-        font.family: Style.font.family
+        color: Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.42)
+        font.family: view.uiFont
         font.pixelSize: Style.font.title
       }
 
@@ -148,10 +154,10 @@ Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         verticalAlignment: TextInput.AlignVCenter
-        color: Commons.Color.foreground
+        color: view.foreground
         selectionColor: view.accentColor
-        selectedTextColor: Commons.Color.background
-        font.family: Style.font.family
+        selectedTextColor: view.selectionTextColor
+        font.family: view.uiFont
         font.pixelSize: Style.font.title
         maximumLength: Model.MAX_LABEL
         selectByMouse: true
@@ -166,6 +172,8 @@ Item {
       }
 
       Button {
+        radius: view.glass ? height / 2 : Style.cornerRadius
+        fontFamily: view.uiFont
         id: addHabitButton
         anchors.right: parent.right
         anchors.rightMargin: Style.space(8)
@@ -207,7 +215,7 @@ Item {
           visible: view.habitCards.length === 0
           text: view.strings.t("habits.empty")
           color: view.dimForeground
-          font.family: Style.font.family
+          font.family: view.uiFont
           font.pixelSize: Style.font.bodySmall
         }
 
@@ -223,7 +231,7 @@ Item {
 
             width: habitColumn.width
             height: Style.space(88)
-            radius: Style.cornerRadius
+            radius: view.glass ? Style.space(20) : Style.cornerRadius
             color: selected || editing
               ? Qt.rgba(view.accentColor.r, view.accentColor.g, view.accentColor.b, 0.07)
               : view.panelFill
@@ -257,10 +265,10 @@ Item {
                   anchors.right: editButtons.left
                   anchors.rightMargin: Style.space(8)
                   anchors.verticalCenter: parent.verticalCenter
-                  color: Commons.Color.foreground
+                  color: view.foreground
                   selectionColor: view.accentColor
-                  selectedTextColor: Commons.Color.background
-                  font.family: Style.font.family
+                  selectedTextColor: view.selectionTextColor
+                  font.family: view.uiFont
                   font.pixelSize: Style.font.title
                   font.bold: true
                   maximumLength: Model.MAX_LABEL
@@ -286,8 +294,8 @@ Item {
                   anchors.verticalCenter: parent.verticalCenter
                   textFormat: Text.PlainText
                   text: habitCard.modelData.name
-                  color: Commons.Color.foreground
-                  font.family: Style.font.family
+                  color: view.foreground
+                  font.family: view.uiFont
                   font.pixelSize: Style.font.title
                   font.bold: true
                   elide: Text.ElideRight
@@ -302,7 +310,7 @@ Item {
                   textFormat: Text.PlainText
                   text: view.strings.t("habits.streak").arg(habitCard.modelData.streak)
                   color: habitCard.modelData.streak > 0 ? view.accentColor : view.dimForeground
-                  font.family: Style.font.family
+                  font.family: view.uiFont
                   font.pixelSize: Style.font.bodySmall
                 }
 
@@ -314,6 +322,8 @@ Item {
                   spacing: Style.space(4)
 
                   Button {
+                    radius: view.glass ? height / 2 : Style.cornerRadius
+                    fontFamily: view.uiFont
                     focusable: false
                     bordered: false
                     text: view.strings.t("action.cancel")
@@ -323,6 +333,8 @@ Item {
                     onClicked: view.cancelEdit()
                   }
                   Button {
+                    radius: view.glass ? height / 2 : Style.cornerRadius
+                    fontFamily: view.uiFont
                     focusable: false
                     bordered: true
                     text: view.strings.t("action.save")
@@ -341,12 +353,14 @@ Item {
                   spacing: Style.space(4)
 
                   Button {
+                    radius: view.glass ? height / 2 : Style.cornerRadius
+                    fontFamily: view.uiFont
                     focusable: false
                     bordered: true
                     selected: habitCard.modelData.doneToday
                     text: habitCard.modelData.doneToday ? view.strings.t("habits.doneToday") : view.strings.t("habits.markToday")
                     fontSize: Style.font.caption
-                    foreground: habitCard.modelData.doneToday ? view.accentColor : Commons.Color.foreground
+                    foreground: habitCard.modelData.doneToday ? view.accentColor : view.foreground
                     accent: view.accentColor
                     onClicked: {
                       if (view.service) view.service.toggleHabit(habitCard.modelData.id)
@@ -354,6 +368,8 @@ Item {
                     }
                   }
                   Button {
+                    radius: view.glass ? height / 2 : Style.cornerRadius
+                    fontFamily: view.uiFont
                     focusable: false
                     bordered: false
                     text: view.strings.t("action.edit")
@@ -366,6 +382,8 @@ Item {
                     }
                   }
                   Button {
+                    radius: view.glass ? height / 2 : Style.cornerRadius
+                    fontFamily: view.uiFont
                     focusable: false
                     bordered: false
                     text: view.strings.t("action.delete")
@@ -388,7 +406,7 @@ Item {
                   textFormat: Text.PlainText
                   text: view.strings.t("habits.week")
                   color: view.dimForeground
-                  font.family: Style.font.family
+                  font.family: view.uiFont
                   font.pixelSize: Style.font.caption
                   anchors.verticalCenter: parent.verticalCenter
                 }
@@ -403,7 +421,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     color: modelData.done ? view.accentColor : view.faintForeground
                     border.width: modelData.isToday ? Math.max(1, Style.space(1)) : 0
-                    border.color: modelData.isToday ? Commons.Color.foreground : "transparent"
+                    border.color: modelData.isToday ? view.foreground : "transparent"
                   }
                 }
               }

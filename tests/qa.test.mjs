@@ -77,7 +77,7 @@ test('service owns state and helpers; controllers cover lock, blocking, audio an
   assert.ok(!service.includes('FileView'), 'service must not use FileView for private state')
   assert.ok(!service.includes('StdioCollector'), 'no unbounded StdioCollector')
   assert.ok(service.includes('stdinEnabled: true'), 'state writer uses line-framed stdin')
-  for (const token of ['addCustomStream', 'removeSound', 'setAppearanceValue', 'showStatsMonth', 'visualizerActive', 'accentColor', 'surfaceAlpha', 'glowFactor', 'root.setSoundEnabled(false)', 'writerTimedOut', 'ignoring unreadable legacy state', '!root.state.settings.notify', 'if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(key)) return']) {
+  for (const token of ['addCustomStream', 'removeSound', 'setAppearanceValue', 'showStatsMonth', 'visualizerActive', 'accentColor', 'surfaceAlpha', 'glowFactor', 'liquidGlass', 'glassCardColor', 'glassRim', 'glassCardAlpha', 'glassShieldAlpha', 'glassShieldColor', 'uiFontFamily', 'Theme.palette("liquid-glass"', 'root.setSoundEnabled(false)', 'writerTimedOut', 'ignoring unreadable legacy state', '!root.state.settings.notify', 'if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(key)) return']) {
     assert.ok(service.includes(token), `Service missing ${token}`)
   }
   const commitBody = service.slice(service.indexOf('function commit('), service.indexOf('function refreshNow'))
@@ -150,7 +150,7 @@ test('minimal navigation catalog covers every page and new ambient sounds', () =
   assert.equal(catalog['mode.study'], 'Total Timer')
   assert.equal(catalog['nav.pomodoro'], undefined)
   assert.equal(catalog['nav.room'], undefined)
-  for (const key of ['sound.thunderstorm', 'sound.piano', 'sound.guitar', 'sound.ocean', 'sound.forest', 'sound.chimes', 'sound.lofi-study', 'sound.lofi-night', 'sounds.addStream', 'sounds.invalidStream', 'sounds.restore', 'timer.rollover', 'timer.resetDone', 'shortcuts.timerStudy', 'sounds.duplicateStream', 'sounds.maxStreams', 'settings.appearance', 'settings.resetAppearance']) {
+  for (const key of ['sound.thunderstorm', 'sound.piano', 'sound.guitar', 'sound.ocean', 'sound.forest', 'sound.chimes', 'sound.lofi-study', 'sound.lofi-night', 'sounds.addStream', 'sounds.invalidStream', 'sounds.restore', 'timer.rollover', 'timer.resetDone', 'shortcuts.timerStudy', 'sounds.duplicateStream', 'sounds.maxStreams', 'settings.appearance', 'settings.theme', 'settings.theme.omarchy', 'settings.theme.liquidGlass', 'settings.resetAppearance', 'lock.dragTaskHint', 'lock.dropToFocus']) {
     assert.equal(typeof catalog[key], 'string', `${key} missing`)
   }
   for (const id of pages) assert.equal(typeof catalog[`shortcuts.${id}`], 'string', `shortcuts.${id} missing`)
@@ -180,7 +180,7 @@ test('windowed shell, editable tasks/habits and editable settings are present', 
   for (const token of ['renameHabit', 'editingId', 'handleKey', 'WheelScroll', 'Qt.Key_E', 'Qt.Key_N', 'Qt.callLater']) assert.ok(habits.includes(token), `HabitsView missing ${token}`)
   assert.ok(!habits.includes('Qt.Key_Backspace'), 'HabitsView must not delete with Backspace')
   const settings = qmlByName['views/SettingsView.qml']
-  for (const token of ['NumberField', 'setDayResetMin', 'setGoalHours', 'settings.dayReset', 'settings.appearance', 'ValueSlider', 'setAccent', 'applyCustomAccent', 'WheelScroll', 'handleKey', 'field.activeFocusOnTab: true', 'onActiveFocusChanged: if (activeFocus) selectAll()', 'accentDirty', 'domainError', 'ensureFocusVisible']) {
+  for (const token of ['NumberField', 'setDayResetMin', 'setGoalHours', 'settings.dayReset', 'settings.appearance', 'ValueSlider', 'setAccent', 'applyCustomAccent', 'WheelScroll', 'handleKey', 'field.activeFocusOnTab: true', 'onActiveFocusChanged: if (activeFocus) selectAll()', 'accentDirty', 'domainError', 'ensureFocusVisible', 'settings.theme.liquidGlass', 'setAppearanceValue("theme"', 'target: goalHoursField.field.background']) {
     assert.ok(settings.includes(token), `SettingsView missing ${token}`)
   }
   assert.ok(!settings.includes('focusable: false'), 'Settings controls must be Tab-focusable for mouse-free use')
@@ -195,12 +195,39 @@ test('windowed shell, editable tasks/habits and editable settings are present', 
   const stats = qmlByName['views/StatsView.qml']
   for (const token of ['yearCells', 'openYearMonth', 'selectedYearMonth', 'miniCal', 'handleKey']) assert.ok(stats.includes(token), `StatsView missing ${token}`)
   const lock = qmlByName['controllers/LockController.qml']
-  for (const token of ['todayFocusSec', 'pausedState', 'Key_Space', 'service.toggle()', 'EqVisualizer', 'audioSpectrum', 'lock.tasks', 'lock.ambient', 'lock.currentTask', 'addTaskFromInput', 'saveTaskEdit', 'adjustSelectedSoundVolume', 'toggleMasterSound', 'PlainText']) {
+  for (const token of ['todayFocusSec', 'pausedState', 'Key_Space', 'service.toggle()', 'EqVisualizer', 'audioSpectrum', 'lock.tasks', 'lock.ambient', 'lock.currentTask', 'addTaskFromInput', 'saveTaskEdit', 'adjustSelectedSoundVolume', 'toggleMasterSound', 'PlainText', 'ExclusionMode.Ignore', 'taskDragGhost', 'function beginTaskDrag', 'function updateTaskDrag', 'function finishTaskDrag', 'dragOverCurrent', 'lock.dragTaskHint', 'lock.dropToFocus']) {
     assert.ok(lock.includes(token), `LockController missing ${token}`)
   }
   const service = qmlByName['Service.qml']
   for (const token of ['todayFocusSec', 'audioActive', 'audioSpectrum', 'setDayResetMin', 'setFullscreen', 'isFocusSession']) {
     assert.ok(service.includes(token), `Service missing ${token}`)
+  }
+})
+
+test('Liquid Glass theme is wired through Service, overlay, lock and Settings', () => {
+  const themeSrc = readRepoFile('Theme.js')
+  for (const token of ['LIQUID_DARK', 'LIQUID_LIGHT', '#0a84ff', '#007aff', 'Liberation Sans']) {
+    assert.ok(themeSrc.includes(token), `Theme.js missing ${token}`)
+  }
+  const service = qmlByName['Service.qml']
+  for (const token of ['Theme.palette("liquid-glass"', 'readonly property bool liquidGlass', 'function glassColor(', 'glassCardAlpha', 'glassCardColor', 'glassRim', 'uiFontFamily', 'selectionTextColor']) {
+    assert.ok(service.includes(token), `Service missing Liquid Glass token ${token}`)
+  }
+  const backdrop = qmlByName['components/GlassSheen.qml']
+  for (const token of ['property var service: null', 'service.liquidGlass', 'requestPaint', 'Style.space', 'onActiveChanged']) {
+    assert.ok(backdrop.includes(token), `GlassSheen missing ${token}`)
+  }
+  const overlay = qmlByName['FocusOverlay.qml']
+  for (const token of ['GlassSheen', 'glassCard', 'glassRim', 'root.glass ? Style.space(28)', 'font.family: root.uiFont', 'font.family: Style.font.family', 'Qt.rgba(0, 0, 0, root.fullscreen ? 0 : 0.06)']) {
+    assert.ok(overlay.includes(token), `FocusOverlay missing Liquid Glass token ${token}`)
+  }
+  const lock = qmlByName['controllers/LockController.qml']
+  for (const token of ['GlassSheen', 'glassShieldColor', 'ExclusionMode.Ignore', 'root.glass ? Style.space(22)', 'root.glass ? Style.space(16)', 'root.glass ? Style.space(12)', 'root.glass ? height / 2 : Style.cornerRadius', 'font.family: root.uiFont']) {
+    assert.ok(lock.includes(token), `LockController missing Liquid Glass token ${token}`)
+  }
+  const settings = qmlByName['views/SettingsView.qml']
+  for (const token of ['settings.theme.liquidGlass', 'setAppearanceValue("theme", modelData.id)', 'view.glass ? Style.space(20)', 'font.family: view.uiFont', 'foreground: view.foreground', 'fontFamily: view.uiFont']) {
+    assert.ok(settings.includes(token), `SettingsView missing Liquid Glass token ${token}`)
   }
 })
 

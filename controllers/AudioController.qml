@@ -111,7 +111,7 @@ Item {
       if (!player.running && !root.restartPending) player.running = true
       return
     }
-    flushDebounce.restart()
+    if (!flushDebounce.running) flushDebounce.start()
   }
 
   function handleSpectrumLine(line) {
@@ -168,7 +168,7 @@ Item {
 
   Timer {
     id: flushDebounce
-    interval: 120
+    interval: 60
     repeat: false
     onTriggered: root.flush()
   }

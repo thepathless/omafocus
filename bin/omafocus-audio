@@ -395,21 +395,20 @@ def build_mpv_command(sound_id, volume, path, mpv=None, uid=None, stream=False, 
             "--volume=%d" % volume,
             "--title=%s" % marker_for(uid, sound_id),
         ]
-        if ipc_path:
-            cmd.append("--input-ipc-server=%s" % ipc_path)
-        cmd.extend(["--", path])
-        return cmd
-    return [
-        mpv_path,
-        "--no-video",
-        "--no-terminal",
-        "--really-quiet",
-        "--loop-file=inf",
-        "--volume=%d" % volume,
-        "--title=%s" % marker_for(uid, sound_id),
-        "--",
-        path,
-    ]
+    else:
+        cmd = [
+            mpv_path,
+            "--no-video",
+            "--no-terminal",
+            "--really-quiet",
+            "--loop-file=inf",
+            "--volume=%d" % volume,
+            "--title=%s" % marker_for(uid, sound_id),
+        ]
+    if ipc_path:
+        cmd.append("--input-ipc-server=%s" % ipc_path)
+    cmd.extend(["--", path])
+    return cmd
 
 
 def spawn_player(cmd):
@@ -496,7 +495,7 @@ class AudioEngine:
         self.children = {}
         self._ipc_dir = None
 
-    def _stream_ipc_path(self, sound_id):
+    def _ipc_path(self, sound_id):
         if self._ipc_dir is None:
             self._ipc_dir = tempfile.mkdtemp(prefix="omafocus-audio-")
         return os.path.join(self._ipc_dir, sound_id + ".sock")
@@ -532,7 +531,11 @@ class AudioEngine:
 
     def _start(self, sound_id, volume, source, is_stream=False):
         mpv = MPV if self.mpv is None else self.mpv
-        ipc_path = self._stream_ipc_path(sound_id) if is_stream else None
+        ipc_path = self._ipc_path(sound_id)
+        try:
+            os.unlink(ipc_path)
+        except OSError:
+            pass
         cmd = build_mpv_command(sound_id, volume, source, mpv=mpv, uid=self.uid, stream=is_stream, ipc_path=ipc_path)
         try:
             proc = spawn_player(cmd)
@@ -548,6 +551,8 @@ class AudioEngine:
             "path": source,
             "stream": is_stream,
             "ipc": ipc_path,
+            "pending_volume": None,
+            "pending_since": 0.0,
         }
 
     def _stop(self, sound_id):
@@ -579,6 +584,33 @@ class AudioEngine:
             except OSError:
                 pass
 
+    def _apply_live_volume(self, entry, volume, timeout=0.05):
+        if send_mpv_volume(entry.get("ipc"), volume, timeout=timeout):
+            entry["volume"] = volume
+            entry["pending_volume"] = None
+            entry["pending_since"] = 0.0
+            return True
+        return False
+
+    def has_pending_volumes(self):
+        for entry in self.children.values():
+            if entry.get("pending_volume") is not None:
+                return True
+        return False
+
+    def retry_volumes(self):
+        for entry in list(self.children.values()):
+            pending = entry.get("pending_volume")
+            if pending is None:
+                continue
+            proc = entry["proc"]
+            try:
+                if proc.poll() is not None:
+                    continue
+            except OSError:
+                continue
+            self._apply_live_volume(entry, pending)
+
     def sync(self, state):
         desired = self.desired_sounds(state)
         for sound_id in list(self.children):
@@ -587,12 +619,18 @@ class AudioEngine:
                 self._stop(sound_id)
             else:
                 volume, source, is_stream = desired[sound_id]
-                if entry["volume"] != volume or entry["path"] != source or entry.get("stream", False) != is_stream:
-                    if entry.get("stream", False) and is_stream and entry["path"] == source:
-                        if send_mpv_volume(entry.get("ipc"), volume):
-                            entry["volume"] = volume
-                            continue
+                same_source = entry["path"] == source and entry.get("stream", False) == is_stream
+                if not same_source:
                     self._stop(sound_id)
+                    continue
+                if entry["volume"] != volume:
+                    if entry.get("pending_volume") != volume:
+                        entry["pending_volume"] = volume
+                        entry["pending_since"] = time.monotonic()
+                    self._apply_live_volume(entry, volume)
+                elif entry.get("pending_volume") is not None:
+                    entry["pending_volume"] = None
+                    entry["pending_since"] = 0.0
         for sound_id, (volume, source, is_stream) in desired.items():
             if sound_id in self.children:
                 proc = self.children[sound_id]["proc"]
@@ -839,7 +877,9 @@ def run(sounds_dir, stream=None, cleanup_stale=True, spectrum=False):
             buf = bytearray()
             skipping = False
             while True:
-                ready = select.select([fd], [], [], 0.4)[0]
+                wait = 0.05 if engine.has_pending_volumes() else 0.4
+                ready = select.select([fd], [], [], wait)[0]
+                engine.retry_volumes()
                 if not ready:
                     engine.supervise()
                     update_monitor()

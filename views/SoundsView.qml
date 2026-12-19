@@ -8,6 +8,12 @@ import "../Model.js" as Model
 Item {
   id: view
   property var service: null
+  readonly property bool glass: service ? service.liquidGlass === true : false
+  readonly property color foreground: service && service.themeForeground ? service.themeForeground : Commons.Color.foreground
+  readonly property color urgentColor: service && service.urgentColor ? service.urgentColor : Commons.Color.urgent
+  readonly property color warningColor: service && service.warningColor ? service.warningColor : Commons.Color.warning
+  readonly property color selectionTextColor: service && service.selectionTextColor ? service.selectionTextColor : Commons.Color.background
+  readonly property string uiFont: service && service.uiFontFamily ? service.uiFontFamily : Style.font.family
   property var returnFocus: null
 
   readonly property var state: service && service.state ? service.state : Model.defaultState(Date.now())
@@ -19,10 +25,10 @@ Item {
   readonly property var hiddenSounds: settings.hiddenSounds || []
   readonly property var customStreams: settings.customStreams || []
   readonly property color accentColor: service && service.accentColor ? service.accentColor : Commons.Color.accent
-  readonly property color dimForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.58)
-  readonly property color faintForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.14)
-  readonly property color panelFill: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.035)
-  readonly property color panelBorder: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.13)
+  readonly property color dimForeground: service && service.dimForeground ? service.dimForeground : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.58)
+  readonly property color faintForeground: service && service.faintForeground ? service.faintForeground : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.14)
+  readonly property color panelFill: service && service.panelFill ? service.panelFill : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.035)
+  readonly property color panelBorder: service && service.panelBorder ? service.panelBorder : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.13)
   readonly property real gridGap: Style.space(12)
 
   property int selectedIndex: 0
@@ -244,8 +250,8 @@ Item {
       Text {
         textFormat: Text.PlainText
         text: view.strings.t("sounds.title")
-        color: Commons.Color.foreground
-        font.family: Style.font.family
+        color: view.foreground
+        font.family: view.uiFont
         font.pixelSize: Style.font.title
         font.bold: true
       }
@@ -254,7 +260,7 @@ Item {
         textFormat: Text.PlainText
         text: view.strings.t("sounds.subtitle")
         color: view.dimForeground
-        font.family: Style.font.family
+        font.family: view.uiFont
         font.pixelSize: Style.font.caption
         elide: Text.ElideRight
       }
@@ -267,12 +273,14 @@ Item {
       spacing: Style.space(8)
 
       Button {
+        radius: view.glass ? height / 2 : Style.cornerRadius
+        fontFamily: view.uiFont
         focusable: false
         bordered: true
         selected: view.audioActive
         text: view.audioActive ? view.strings.t("sounds.master") : view.strings.t("sounds.masterOff")
         fontSize: Style.font.caption
-        foreground: view.audioActive ? view.accentColor : Commons.Color.foreground
+        foreground: view.audioActive ? view.accentColor : view.foreground
         accent: view.accentColor
         onClicked: {
           view.toggleMaster()
@@ -309,20 +317,22 @@ Item {
         textFormat: Text.PlainText
         text: view.masterVolume + "%"
         color: view.dimForeground
-        font.family: Style.font.family
+        font.family: view.uiFont
         font.pixelSize: Style.font.caption
         width: Style.space(32)
         horizontalAlignment: Text.AlignRight
         anchors.verticalCenter: parent.verticalCenter
       }
       Button {
+        radius: view.glass ? height / 2 : Style.cornerRadius
+        fontFamily: view.uiFont
         focusable: false
         bordered: true
         selected: view.settings.autoStartAudio === true
         text: view.strings.t("sounds.autoShort")
         tooltipText: view.strings.t("sounds.autoStart")
         fontSize: Style.font.caption
-        foreground: view.settings.autoStartAudio ? view.accentColor : Commons.Color.foreground
+        foreground: view.settings.autoStartAudio ? view.accentColor : view.foreground
         accent: view.accentColor
         onClicked: {
           view.toggleAutoStart()
@@ -330,11 +340,13 @@ Item {
         }
       }
       Button {
+        radius: view.glass ? height / 2 : Style.cornerRadius
+        fontFamily: view.uiFont
         focusable: false
         bordered: true
         text: view.strings.t("action.stopAll")
         fontSize: Style.font.caption
-        foreground: Commons.Color.foreground
+        foreground: view.foreground
         accent: view.accentColor
         onClicked: {
           view.stopAll()
@@ -356,7 +368,7 @@ Item {
     Rectangle {
       width: parent.width - addStreamButton.width - (restoreButton.visible ? restoreButton.width + Style.space(8) : 0) - Style.space(8)
       height: parent.height
-      radius: Style.space(8)
+      radius: view.glass ? Style.space(17) : Style.space(8)
       color: view.panelFill
       border.width: Math.max(1, Style.space(1))
       border.color: streamInput.activeFocus ? view.accentColor : view.panelBorder
@@ -371,8 +383,8 @@ Item {
         text: view.strings.t("sounds.addStreamPlaceholder")
         visible: streamInput.text.length === 0
         elide: Text.ElideRight
-        color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.42)
-        font.family: Style.font.family
+        color: Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.42)
+        font.family: view.uiFont
         font.pixelSize: Style.font.caption
       }
       TextInput {
@@ -384,10 +396,10 @@ Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         verticalAlignment: TextInput.AlignVCenter
-        color: Commons.Color.foreground
+        color: view.foreground
         selectionColor: view.accentColor
-        selectedTextColor: Commons.Color.background
-        font.family: Style.font.family
+        selectedTextColor: view.selectionTextColor
+        font.family: view.uiFont
         font.pixelSize: Style.font.caption
         maximumLength: 500
         selectByMouse: true
@@ -403,6 +415,8 @@ Item {
       }
     }
     Button {
+      radius: view.glass ? height / 2 : Style.cornerRadius
+      fontFamily: view.uiFont
       id: addStreamButton
       focusable: false
       bordered: true
@@ -414,13 +428,15 @@ Item {
       onClicked: view.addStream()
     }
     Button {
+      radius: view.glass ? height / 2 : Style.cornerRadius
+      fontFamily: view.uiFont
       id: restoreButton
       visible: view.hiddenSounds.length > 0
       focusable: false
       bordered: true
       text: view.strings.t("sounds.restore")
       fontSize: Style.font.caption
-      foreground: Commons.Color.foreground
+      foreground: view.foreground
       accent: view.accentColor
       onClicked: {
         if (view.service) view.service.restoreHiddenSounds()
@@ -441,8 +457,8 @@ Item {
     textFormat: Text.PlainText
     text: view.addError.length > 0 ? view.addError
       : (view.audioError.length > 0 ? view.strings.t("sounds.audioError").arg(view.audioError) : "")
-    color: Commons.Color.urgent
-    font.family: Style.font.family
+    color: view.urgentColor
+    font.family: view.uiFont
     font.pixelSize: Style.font.caption
     elide: Text.ElideRight
   }
@@ -472,7 +488,7 @@ Item {
       textFormat: Text.PlainText
       text: view.strings.t("sounds.none")
       color: view.dimForeground
-      font.family: Style.font.family
+      font.family: view.uiFont
       font.pixelSize: Style.font.bodySmall
     }
 
@@ -495,7 +511,7 @@ Item {
 
           width: view.cardWidth
           height: view.cardHeight
-          radius: Style.space(12)
+          radius: view.glass ? Style.space(20) : Style.space(12)
           color: active
             ? Qt.rgba(view.accentColor.r, view.accentColor.g, view.accentColor.b, 0.07)
             : view.panelFill
@@ -536,8 +552,8 @@ Item {
               Text {
                 textFormat: Text.PlainText
                 text: soundCard.displayName
-                color: soundCard.active ? Commons.Color.foreground : view.dimForeground
-                font.family: Style.font.family
+                color: soundCard.active ? view.foreground : view.dimForeground
+                font.family: view.uiFont
                 font.pixelSize: Style.font.body
                 font.bold: soundCard.active
                 elide: Text.ElideRight
@@ -553,7 +569,7 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t(soundCard.modelData.cat)
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.caption
                 elide: Text.ElideRight
                 width: parent.width - volumeLabel.width - Style.space(8)
@@ -564,7 +580,7 @@ Item {
                 textFormat: Text.PlainText
                 text: soundCard.vol > 0 ? soundCard.vol + "%" : "—"
                 color: soundCard.active ? view.accentColor : view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.caption
                 width: Style.space(36)
                 horizontalAlignment: Text.AlignRight
@@ -588,7 +604,7 @@ Item {
                   radius: parent.radius
                   color: soundCard.active
                     ? view.accentColor
-                    : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.34)
+                    : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.34)
                 }
               }
               MouseArea {
@@ -610,7 +626,7 @@ Item {
             height: width
             radius: width / 2
             color: deleteArea.containsMouse
-              ? Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.18)
+              ? Qt.rgba(view.urgentColor.r, view.urgentColor.g, view.urgentColor.b, 0.18)
               : "transparent"
             anchors.right: parent.right
             anchors.top: parent.top
@@ -620,8 +636,8 @@ Item {
               anchors.centerIn: parent
               textFormat: Text.PlainText
               text: "×"
-              color: deleteArea.containsMouse ? Commons.Color.urgent : view.dimForeground
-              font.family: Style.font.family
+              color: deleteArea.containsMouse ? view.urgentColor : view.dimForeground
+              font.family: view.uiFont
               font.pixelSize: Style.font.bodySmall
             }
             MouseArea {

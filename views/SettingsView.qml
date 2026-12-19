@@ -10,6 +10,12 @@ import "../components"
 Item {
   id: view
   property var service: null
+  readonly property bool glass: service ? service.liquidGlass === true : false
+  readonly property color foreground: service && service.themeForeground ? service.themeForeground : Commons.Color.foreground
+  readonly property color urgentColor: service && service.urgentColor ? service.urgentColor : Commons.Color.urgent
+  readonly property color warningColor: service && service.warningColor ? service.warningColor : Commons.Color.warning
+  readonly property color selectionTextColor: service && service.selectionTextColor ? service.selectionTextColor : Commons.Color.background
+  readonly property string uiFont: service && service.uiFontFamily ? service.uiFontFamily : Style.font.family
   property var returnFocus: null
   property string accentError: ""
   property string domainError: ""
@@ -26,9 +32,9 @@ Item {
   readonly property Item focusedItem: hostWindow ? hostWindow.activeFocusItem : null
   onFocusedItemChanged: Qt.callLater(view.ensureFocusVisible)
   readonly property color accentColor: service && service.accentColor ? service.accentColor : Commons.Color.accent
-  readonly property color dimForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.62)
-  readonly property color panelFill: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.045)
-  readonly property color panelBorder: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.16)
+  readonly property color dimForeground: service && service.dimForeground ? service.dimForeground : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.62)
+  readonly property color panelFill: service && service.panelFill ? service.panelFill : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.045)
+  readonly property color panelBorder: service && service.panelBorder ? service.panelBorder : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.16)
   function shellQuote(value) {
     return "'" + String(value || "").replace(/'/g, "'\\''") + "'"
   }
@@ -198,8 +204,8 @@ Item {
       Text {
         textFormat: Text.PlainText
         text: view.strings.t("settings.title")
-        color: Commons.Color.foreground
-        font.family: Style.font.family
+        color: view.foreground
+        font.family: view.uiFont
         font.pixelSize: Style.font.title
         font.bold: true
       }
@@ -212,39 +218,45 @@ Item {
           textFormat: Text.PlainText
           text: view.strings.t("settings.focus")
           color: view.dimForeground
-          font.family: Style.font.family
+          font.family: view.uiFont
           font.pixelSize: Style.font.bodySmall
           font.letterSpacing: 1
         }
         Row {
           spacing: Style.space(8)
           Button {
+            radius: view.glass ? height / 2 : Style.cornerRadius
+            fontFamily: view.uiFont
             focusable: true
             bordered: true
             selected: view.settings.dnd === true
             text: view.strings.t("settings.dnd")
             fontSize: Style.font.bodySmall
-            foreground: view.settings.dnd ? view.accentColor : Commons.Color.foreground
+            foreground: view.settings.dnd ? view.accentColor : view.foreground
             accent: view.accentColor
             onClicked: view.setDnd(!view.settings.dnd)
           }
           Button {
+            radius: view.glass ? height / 2 : Style.cornerRadius
+            fontFamily: view.uiFont
             focusable: true
             bordered: true
             selected: view.settings.breakOverlay === true
             text: view.strings.t("settings.breakOverlay")
             fontSize: Style.font.bodySmall
-            foreground: view.settings.breakOverlay ? view.accentColor : Commons.Color.foreground
+            foreground: view.settings.breakOverlay ? view.accentColor : view.foreground
             accent: view.accentColor
             onClicked: view.setBreakOverlay(!view.settings.breakOverlay)
           }
           Button {
+            radius: view.glass ? height / 2 : Style.cornerRadius
+            fontFamily: view.uiFont
             focusable: true
             bordered: true
             selected: view.settings.notify === true
             text: view.strings.t("settings.notify")
             fontSize: Style.font.bodySmall
-            foreground: view.settings.notify ? view.accentColor : Commons.Color.foreground
+            foreground: view.settings.notify ? view.accentColor : view.foreground
             accent: view.accentColor
             onClicked: view.setNotify(!view.settings.notify)
           }
@@ -256,11 +268,20 @@ Item {
             textFormat: Text.PlainText
             text: view.strings.t("settings.goal")
             color: view.dimForeground
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.bodySmall
             anchors.verticalCenter: parent.verticalCenter
           }
           NumberField {
+            id: goalHoursField
+            foreground: view.foreground
+            accent: view.accentColor
+            fontFamily: view.uiFont
+            Binding {
+              target: goalHoursField.field.background
+              property: "radius"
+              value: view.glass ? Style.space(10) : Style.cornerRadius
+            }
             label: view.strings.t("settings.goalHours")
             value: Math.floor(view.settings.dailyGoalSec / 3600)
             from: 0
@@ -271,6 +292,15 @@ Item {
             onModified: function(v) { view.setGoalHours(v) }
           }
           NumberField {
+            id: goalMinutesField
+            foreground: view.foreground
+            accent: view.accentColor
+            fontFamily: view.uiFont
+            Binding {
+              target: goalMinutesField.field.background
+              property: "radius"
+              value: view.glass ? Style.space(10) : Style.cornerRadius
+            }
             label: view.strings.t("settings.goalMinutes")
             value: Math.floor((view.settings.dailyGoalSec % 3600) / 60)
             from: 0
@@ -288,11 +318,20 @@ Item {
             textFormat: Text.PlainText
             text: view.strings.t("settings.dayReset")
             color: view.dimForeground
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.bodySmall
             anchors.verticalCenter: parent.verticalCenter
           }
           NumberField {
+            id: resetHoursField
+            foreground: view.foreground
+            accent: view.accentColor
+            fontFamily: view.uiFont
+            Binding {
+              target: resetHoursField.field.background
+              property: "radius"
+              value: view.glass ? Style.space(10) : Style.cornerRadius
+            }
             label: view.strings.t("settings.goalHours")
             value: Math.floor(view.settings.dayResetMin / 60)
             from: 0
@@ -303,6 +342,15 @@ Item {
             onModified: function(v) { view.setDayResetHours(v) }
           }
           NumberField {
+            id: resetMinutesField
+            foreground: view.foreground
+            accent: view.accentColor
+            fontFamily: view.uiFont
+            Binding {
+              target: resetMinutesField.field.background
+              property: "radius"
+              value: view.glass ? Style.space(10) : Style.cornerRadius
+            }
             label: view.strings.t("settings.goalMinutes")
             value: view.settings.dayResetMin % 60
             from: 0
@@ -318,7 +366,7 @@ Item {
           textFormat: Text.PlainText
           text: view.strings.t("settings.dayResetHint")
           color: view.dimForeground
-          font.family: Style.font.family
+          font.family: view.uiFont
           font.pixelSize: Style.font.caption
           wrapMode: Text.WordWrap
         }
@@ -332,7 +380,7 @@ Item {
           textFormat: Text.PlainText
           text: view.strings.t("settings.appearance")
           color: view.dimForeground
-          font.family: Style.font.family
+          font.family: view.uiFont
           font.pixelSize: Style.font.bodySmall
           font.letterSpacing: 1
         }
@@ -340,22 +388,54 @@ Item {
           spacing: Style.space(8)
           Text {
             textFormat: Text.PlainText
+            text: view.strings.t("settings.theme")
+            color: view.dimForeground
+            font.family: view.uiFont
+            font.pixelSize: Style.font.bodySmall
+            anchors.verticalCenter: parent.verticalCenter
+          }
+          Repeater {
+            model: [
+              { id: "omarchy", key: "settings.theme.omarchy" },
+              { id: "liquid-glass", key: "settings.theme.liquidGlass" }
+            ]
+            Button {
+              radius: view.glass ? height / 2 : Style.cornerRadius
+              fontFamily: view.uiFont
+              required property var modelData
+              focusable: true
+              bordered: true
+              selected: view.appearance.theme === modelData.id
+              text: view.strings.t(modelData.key)
+              fontSize: Style.font.caption
+              foreground: view.appearance.theme === modelData.id ? view.accentColor : view.foreground
+              accent: view.accentColor
+              onClicked: view.setAppearanceValue("theme", modelData.id)
+            }
+          }
+        }
+        Row {
+          spacing: Style.space(8)
+          Text {
+            textFormat: Text.PlainText
             text: view.strings.t("settings.accent")
             color: view.dimForeground
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.bodySmall
             anchors.verticalCenter: parent.verticalCenter
           }
           Repeater {
             model: ["theme", "warning", "urgent", "custom"]
             Button {
+              radius: view.glass ? height / 2 : Style.cornerRadius
+              fontFamily: view.uiFont
               required property string modelData
               focusable: true
               bordered: true
               selected: view.appearance.accent === modelData
               text: view.strings.t("settings.accent." + modelData)
               fontSize: Style.font.caption
-              foreground: view.appearance.accent === modelData ? view.accentColor : Commons.Color.foreground
+              foreground: view.appearance.accent === modelData ? view.accentColor : view.foreground
               accent: view.accentColor
               onClicked: view.setAccent(modelData)
             }
@@ -366,7 +446,7 @@ Item {
           Rectangle {
             width: Style.space(150)
             height: Style.space(34)
-            radius: Style.space(8)
+            radius: view.glass ? Style.space(11) : Style.space(8)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: customAccentInput.activeFocus ? view.accentColor : view.panelBorder
@@ -380,8 +460,8 @@ Item {
               text: view.strings.t("settings.customAccent")
               visible: customAccentInput.text.length === 0
               elide: Text.ElideRight
-              color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.42)
-              font.family: Style.font.family
+              color: Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.42)
+              font.family: view.uiFont
               font.pixelSize: Style.font.caption
             }
             TextInput {
@@ -390,10 +470,10 @@ Item {
               anchors.leftMargin: Style.space(10)
               anchors.rightMargin: Style.space(10)
               verticalAlignment: TextInput.AlignVCenter
-              color: Commons.Color.foreground
+              color: view.foreground
               selectionColor: view.accentColor
-              selectedTextColor: Commons.Color.background
-              font.family: Style.font.family
+              selectedTextColor: view.selectionTextColor
+              font.family: view.uiFont
               font.pixelSize: Style.font.caption
               maximumLength: 7
               clip: true
@@ -420,6 +500,8 @@ Item {
             }
           }
           Button {
+            radius: view.glass ? height / 2 : Style.cornerRadius
+            fontFamily: view.uiFont
             focusable: true
             bordered: true
             text: view.strings.t("action.save")
@@ -432,8 +514,8 @@ Item {
             visible: view.accentError.length > 0
             textFormat: Text.PlainText
             text: view.accentError
-            color: Commons.Color.urgent
-            font.family: Style.font.family
+            color: view.urgentColor
+            font.family: view.uiFont
             font.pixelSize: Style.font.caption
             anchors.verticalCenter: parent.verticalCenter
           }
@@ -442,6 +524,8 @@ Item {
           width: Math.min(parent.width, Style.space(480))
           label: view.strings.t("settings.glow")
           value: view.appearance.glow
+          foreground: view.foreground
+          fontFamily: view.uiFont
           accentColor: view.accentColor
           onMoved: function(v) { view.setAppearanceValue("glow", v) }
         }
@@ -449,6 +533,8 @@ Item {
           width: Math.min(parent.width, Style.space(480))
           label: view.strings.t("settings.opacity")
           value: view.appearance.opacity
+          foreground: view.foreground
+          fontFamily: view.uiFont
           from: 55
           to: 100
           accentColor: view.accentColor
@@ -458,27 +544,33 @@ Item {
           width: Math.min(parent.width, Style.space(480))
           label: view.strings.t("settings.eqIntensity")
           value: view.appearance.eqIntensity
+          foreground: view.foreground
+          fontFamily: view.uiFont
           accentColor: view.accentColor
           onMoved: function(v) { view.setAppearanceValue("eqIntensity", v) }
         }
         Row {
           spacing: Style.space(8)
           Button {
+            radius: view.glass ? height / 2 : Style.cornerRadius
+            fontFamily: view.uiFont
             focusable: true
             bordered: true
             selected: view.appearance.eqVisualizer !== false
             text: view.strings.t("settings.eqVisualizer")
             fontSize: Style.font.bodySmall
-            foreground: view.appearance.eqVisualizer !== false ? view.accentColor : Commons.Color.foreground
+            foreground: view.appearance.eqVisualizer !== false ? view.accentColor : view.foreground
             accent: view.accentColor
             onClicked: view.setAppearanceValue("eqVisualizer", view.appearance.eqVisualizer === false)
           }
           Button {
+            radius: view.glass ? height / 2 : Style.cornerRadius
+            fontFamily: view.uiFont
             focusable: true
             bordered: true
             text: view.strings.t("settings.resetAppearance")
             fontSize: Style.font.caption
-            foreground: Commons.Color.foreground
+            foreground: view.foreground
             accent: view.accentColor
             onClicked: view.resetAppearance()
           }
@@ -488,7 +580,7 @@ Item {
           textFormat: Text.PlainText
           text: view.strings.t("settings.appearanceHint")
           color: view.dimForeground
-          font.family: Style.font.family
+          font.family: view.uiFont
           font.pixelSize: Style.font.caption
           wrapMode: Text.WordWrap
         }
@@ -502,28 +594,32 @@ Item {
           textFormat: Text.PlainText
           text: view.strings.t("settings.sounds")
           color: view.dimForeground
-          font.family: Style.font.family
+          font.family: view.uiFont
           font.pixelSize: Style.font.bodySmall
           font.letterSpacing: 1
         }
         Row {
           spacing: Style.space(8)
           Button {
+            radius: view.glass ? height / 2 : Style.cornerRadius
+            fontFamily: view.uiFont
             focusable: true
             bordered: true
             selected: view.settings.autoStartAudio === true
             text: view.strings.t("settings.audioAuto")
             fontSize: Style.font.bodySmall
-            foreground: view.settings.autoStartAudio ? view.accentColor : Commons.Color.foreground
+            foreground: view.settings.autoStartAudio ? view.accentColor : view.foreground
             accent: view.accentColor
             onClicked: view.setAutoStartAudio(!view.settings.autoStartAudio)
           }
           Button {
+            radius: view.glass ? height / 2 : Style.cornerRadius
+            fontFamily: view.uiFont
             focusable: true
             bordered: true
             text: view.strings.t("action.stopAll")
             fontSize: Style.font.bodySmall
-            foreground: Commons.Color.foreground
+            foreground: view.foreground
             accent: view.accentColor
             onClicked: if (view.service) view.service.stopAllAudio()
           }
@@ -534,7 +630,7 @@ Item {
       Rectangle {
         width: parent.width
         height: appSection.height + Style.space(32)
-        radius: Style.cornerRadius
+        radius: view.glass ? Style.space(20) : Style.cornerRadius
         color: view.panelFill
         border.width: Math.max(1, Style.space(1))
         border.color: view.panelBorder
@@ -550,8 +646,8 @@ Item {
           Text {
             textFormat: Text.PlainText
             text: view.strings.t("settings.apps")
-            color: Commons.Color.foreground
-            font.family: Style.font.family
+            color: view.foreground
+            font.family: view.uiFont
             font.pixelSize: Style.font.title
             font.bold: true
           }
@@ -560,7 +656,7 @@ Item {
             textFormat: Text.PlainText
             text: view.strings.t("settings.appsHint")
             color: view.dimForeground
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.caption
             wrapMode: Text.WordWrap
           }
@@ -571,7 +667,7 @@ Item {
             Rectangle {
               width: Math.max(Style.space(180), parent.width - addAppButton.width - Style.space(8))
               height: Style.space(38)
-              radius: Style.cornerRadius
+              radius: view.glass ? Style.space(20) : Style.cornerRadius
               color: view.panelFill
               border.width: Math.max(1, Style.space(1))
               border.color: appInput.activeFocus ? view.accentColor : view.panelBorder
@@ -585,8 +681,8 @@ Item {
                 text: view.strings.t("settings.appInput")
                 visible: appInput.text.length === 0
                 elide: Text.ElideRight
-                color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.42)
-                font.family: Style.font.family
+                color: Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.42)
+                font.family: view.uiFont
                 font.pixelSize: Style.font.bodySmall
               }
               TextInput {
@@ -595,10 +691,10 @@ Item {
                 anchors.leftMargin: Style.space(10)
                 anchors.rightMargin: Style.space(10)
                 verticalAlignment: TextInput.AlignVCenter
-                color: Commons.Color.foreground
+                color: view.foreground
                 selectionColor: view.accentColor
-                selectedTextColor: Commons.Color.background
-                font.family: Style.font.family
+                selectedTextColor: view.selectionTextColor
+                font.family: view.uiFont
                 font.pixelSize: Style.font.bodySmall
                 maximumLength: 120
                 clip: true
@@ -613,6 +709,8 @@ Item {
               }
             }
             Button {
+              radius: view.glass ? height / 2 : Style.cornerRadius
+              fontFamily: view.uiFont
               id: addAppButton
               focusable: true
               bordered: true
@@ -643,8 +741,8 @@ Item {
                   Text {
                     textFormat: Text.PlainText
                     text: modelData
-                    color: Commons.Color.foreground
-                    font.family: Style.font.family
+                    color: view.foreground
+                    font.family: view.uiFont
                     font.pixelSize: Style.font.caption
                   }
                   Rectangle {
@@ -657,7 +755,7 @@ Item {
                       textFormat: Text.PlainText
                       text: "x"
                       color: view.dimForeground
-                      font.family: Style.font.family
+                      font.family: view.uiFont
                       font.pixelSize: Style.font.caption
                     }
                     MouseArea {
@@ -674,7 +772,7 @@ Item {
             visible: !view.settings.blockedApps || view.settings.blockedApps.length === 0
             text: view.strings.t("settings.appsEmpty")
             color: view.dimForeground
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.caption
           }
 
@@ -682,7 +780,7 @@ Item {
             textFormat: Text.PlainText
             text: view.strings.t("settings.runningApps")
             color: view.dimForeground
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.caption
           }
           Flow {
@@ -703,8 +801,8 @@ Item {
                   anchors.centerIn: parent
                   textFormat: Text.PlainText
                   text: modelData
-                  color: Commons.Color.foreground
-                  font.family: Style.font.family
+                  color: view.foreground
+                  font.family: view.uiFont
                   font.pixelSize: Style.font.caption
                 }
                 MouseArea {
@@ -719,7 +817,7 @@ Item {
             visible: view.runningApps.length === 0
             text: view.strings.t("settings.runningAppsEmpty")
             color: view.dimForeground
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.caption
           }
         }
@@ -729,7 +827,7 @@ Item {
       Rectangle {
         width: parent.width
         height: sitesSection.height + Style.space(32)
-        radius: Style.cornerRadius
+        radius: view.glass ? Style.space(20) : Style.cornerRadius
         color: view.panelFill
         border.width: Math.max(1, Style.space(1))
         border.color: view.panelBorder
@@ -747,28 +845,32 @@ Item {
             Text {
               textFormat: Text.PlainText
               text: view.strings.t("settings.sites")
-              color: Commons.Color.foreground
-              font.family: Style.font.family
+              color: view.foreground
+              font.family: view.uiFont
               font.pixelSize: Style.font.title
               font.bold: true
               anchors.verticalCenter: parent.verticalCenter
             }
             Button {
+              radius: view.glass ? height / 2 : Style.cornerRadius
+              fontFamily: view.uiFont
               focusable: true
               bordered: true
               selected: view.settings.siteBlock === true
               text: view.strings.t("settings.sitesToggle")
               fontSize: Style.font.bodySmall
-              foreground: view.settings.siteBlock ? view.accentColor : Commons.Color.foreground
+              foreground: view.settings.siteBlock ? view.accentColor : view.foreground
               accent: view.accentColor
               onClicked: view.setSiteBlock(!view.settings.siteBlock)
             }
             Button {
+              radius: view.glass ? height / 2 : Style.cornerRadius
+              fontFamily: view.uiFont
               focusable: true
               bordered: true
               text: view.strings.t("settings.refreshHelper")
               fontSize: Style.font.bodySmall
-              foreground: Commons.Color.foreground
+              foreground: view.foreground
               accent: view.accentColor
               onClicked: view.refresh()
             }
@@ -778,7 +880,7 @@ Item {
             textFormat: Text.PlainText
             text: view.strings.t("settings.sitesHint")
             color: view.dimForeground
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.caption
             wrapMode: Text.WordWrap
           }
@@ -787,8 +889,8 @@ Item {
             textFormat: Text.PlainText
             text: view.hostsInstalled ? view.strings.t("settings.helperReady")
               : view.strings.t("settings.helperMissing")
-            color: view.hostsInstalled ? view.accentColor : Commons.Color.warning
-            font.family: Style.font.family
+            color: view.hostsInstalled ? view.accentColor : view.warningColor
+            font.family: view.uiFont
             font.pixelSize: Style.font.bodySmall
             wrapMode: Text.WordWrap
           }
@@ -797,8 +899,8 @@ Item {
             visible: !view.hostsInstalled
             textFormat: Text.PlainText
             text: view.installCommand
-            color: Commons.Color.foreground
-            font.family: Style.font.family
+            color: view.foreground
+            font.family: view.uiFont
             font.pixelSize: Style.font.caption
             wrapMode: Text.WrapAnywhere
           }
@@ -807,8 +909,8 @@ Item {
             visible: view.hostsError.length > 0
             textFormat: Text.PlainText
             text: view.strings.t("settings.helperError").arg(view.hostsError)
-            color: Commons.Color.urgent
-            font.family: Style.font.family
+            color: view.urgentColor
+            font.family: view.uiFont
             font.pixelSize: Style.font.caption
             wrapMode: Text.WordWrap
           }
@@ -819,7 +921,7 @@ Item {
             Rectangle {
               width: Math.max(Style.space(180), parent.width - addDomainButton.width - Style.space(8))
               height: Style.space(38)
-              radius: Style.cornerRadius
+              radius: view.glass ? Style.space(20) : Style.cornerRadius
               color: view.panelFill
               border.width: Math.max(1, Style.space(1))
               border.color: domainInput.activeFocus ? view.accentColor : view.panelBorder
@@ -833,8 +935,8 @@ Item {
                 text: view.strings.t("settings.domainInput")
                 visible: domainInput.text.length === 0
                 elide: Text.ElideRight
-                color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.42)
-                font.family: Style.font.family
+                color: Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.42)
+                font.family: view.uiFont
                 font.pixelSize: Style.font.bodySmall
               }
               TextInput {
@@ -843,10 +945,10 @@ Item {
                 anchors.leftMargin: Style.space(10)
                 anchors.rightMargin: Style.space(10)
                 verticalAlignment: TextInput.AlignVCenter
-                color: Commons.Color.foreground
+                color: view.foreground
                 selectionColor: view.accentColor
-                selectedTextColor: Commons.Color.background
-                font.family: Style.font.family
+                selectedTextColor: view.selectionTextColor
+                font.family: view.uiFont
                 font.pixelSize: Style.font.bodySmall
                 maximumLength: 253
                 clip: true
@@ -862,6 +964,8 @@ Item {
               }
             }
             Button {
+              radius: view.glass ? height / 2 : Style.cornerRadius
+              fontFamily: view.uiFont
               id: addDomainButton
               focusable: true
               bordered: true
@@ -879,8 +983,8 @@ Item {
             visible: view.domainError.length > 0
             textFormat: Text.PlainText
             text: view.domainError
-            color: Commons.Color.urgent
-            font.family: Style.font.family
+            color: view.urgentColor
+            font.family: view.uiFont
             font.pixelSize: Style.font.caption
             wrapMode: Text.WordWrap
           }
@@ -904,8 +1008,8 @@ Item {
                   Text {
                     textFormat: Text.PlainText
                     text: modelData
-                    color: Commons.Color.foreground
-                    font.family: Style.font.family
+                    color: view.foreground
+                    font.family: view.uiFont
                     font.pixelSize: Style.font.caption
                   }
                   Rectangle {
@@ -918,7 +1022,7 @@ Item {
                       textFormat: Text.PlainText
                       text: "x"
                       color: view.dimForeground
-                      font.family: Style.font.family
+                      font.family: view.uiFont
                       font.pixelSize: Style.font.caption
                     }
                     MouseArea {
@@ -935,7 +1039,7 @@ Item {
             visible: !view.settings.blockedDomains || view.settings.blockedDomains.length === 0
             text: view.strings.t("settings.domainsEmpty")
             color: view.dimForeground
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.caption
           }
         }
@@ -949,7 +1053,7 @@ Item {
           textFormat: Text.PlainText
           text: view.strings.t("settings.storage")
           color: view.dimForeground
-          font.family: Style.font.family
+          font.family: view.uiFont
           font.pixelSize: Style.font.bodySmall
           font.letterSpacing: 1
         }
@@ -957,7 +1061,7 @@ Item {
           textFormat: Text.PlainText
           text: view.strings.t("settings.statePath").arg(view.statePathDisplay)
           color: view.dimForeground
-          font.family: Style.font.family
+          font.family: view.uiFont
           font.pixelSize: Style.font.caption
         }
         Text {
@@ -965,8 +1069,8 @@ Item {
           textFormat: Text.PlainText
           text: view.service && view.service.storageHealthy ? view.strings.t("settings.storageHealthy")
             : view.strings.t("settings.storageError").arg(view.service && view.service.errorText ? view.service.errorText : "")
-          color: view.service && view.service.storageHealthy ? view.dimForeground : Commons.Color.urgent
-          font.family: Style.font.family
+          color: view.service && view.service.storageHealthy ? view.dimForeground : view.urgentColor
+          font.family: view.uiFont
           font.pixelSize: Style.font.caption
           wrapMode: Text.WordWrap
         }
@@ -975,8 +1079,8 @@ Item {
           textFormat: Text.PlainText
           visible: view.service && view.service.saveError && view.service.saveError.length > 0
           text: view.strings.t("settings.saveError").arg(view.service ? view.service.saveError : "")
-          color: Commons.Color.urgent
-          font.family: Style.font.family
+          color: view.urgentColor
+          font.family: view.uiFont
           font.pixelSize: Style.font.caption
           wrapMode: Text.WordWrap
         }
@@ -985,7 +1089,7 @@ Item {
           textFormat: Text.PlainText
           text: view.strings.t("settings.about")
           color: view.dimForeground
-          font.family: Style.font.family
+          font.family: view.uiFont
           font.pixelSize: Style.font.caption
           wrapMode: Text.WordWrap
         }

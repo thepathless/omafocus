@@ -8,16 +8,22 @@ import "../Model.js" as Model
 Item {
   id: view
   property var service: null
+  readonly property bool glass: service ? service.liquidGlass === true : false
+  readonly property color foreground: service && service.themeForeground ? service.themeForeground : Commons.Color.foreground
+  readonly property color urgentColor: service && service.urgentColor ? service.urgentColor : Commons.Color.urgent
+  readonly property color warningColor: service && service.warningColor ? service.warningColor : Commons.Color.warning
+  readonly property color selectionTextColor: service && service.selectionTextColor ? service.selectionTextColor : Commons.Color.background
+  readonly property string uiFont: service && service.uiFontFamily ? service.uiFontFamily : Style.font.family
 
   readonly property var state: service && service.state ? service.state : Model.defaultState(Date.now())
   readonly property double nowMs: service ? service.nowMs : Date.now()
   readonly property string tab: state.ui.statsTab
   readonly property int goalSec: state.settings.dailyGoalSec
   readonly property color accentColor: service && service.accentColor ? service.accentColor : Commons.Color.accent
-  readonly property color dimForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.60)
-  readonly property color faintForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.12)
-  readonly property color panelFill: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.035)
-  readonly property color panelBorder: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.13)
+  readonly property color dimForeground: service && service.dimForeground ? service.dimForeground : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.60)
+  readonly property color faintForeground: service && service.faintForeground ? service.faintForeground : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.12)
+  readonly property color panelFill: service && service.panelFill ? service.panelFill : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.035)
+  readonly property color panelBorder: service && service.panelBorder ? service.panelBorder : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.13)
 
   property var strings: Commons.Translations { directory: Qt.resolvedUrl("../i18n") }
 
@@ -205,7 +211,7 @@ Item {
           textFormat: Text.PlainText
           text: view.strings.t("stats.tab." + tabItem.modelData)
           color: tabItem.active ? view.accentColor : view.dimForeground
-          font.family: Style.font.family
+          font.family: view.uiFont
           font.pixelSize: Style.font.bodySmall
           font.bold: tabItem.active
         }
@@ -253,7 +259,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: Style.space(14)
+            radius: view.glass ? Style.space(18) : Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -269,15 +275,15 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("stats.day.focus")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.caption
                 font.letterSpacing: 1
               }
               Text {
                 textFormat: Text.PlainText
                 text: view.fmtClock(view.todayLive)
-                color: Commons.Color.foreground
-                font.family: Style.font.family
+                color: view.foreground
+                font.family: view.uiFont
                 font.pixelSize: Style.font.heading
                 font.bold: true
               }
@@ -285,7 +291,7 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("stats.day.sessions").arg(view.today.sessions)
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.bodySmall
               }
             }
@@ -294,7 +300,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: Style.space(14)
+            radius: view.glass ? Style.space(18) : Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -310,7 +316,7 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("settings.goal")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.caption
                 font.letterSpacing: 1
               }
@@ -318,7 +324,7 @@ Item {
                 textFormat: Text.PlainText
                 text: view.goalSec > 0 ? Math.min(100, Math.round(view.todayLive * 100 / view.goalSec)) + "%" : "—"
                 color: view.accentColor
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.heading
                 font.bold: true
               }
@@ -338,7 +344,7 @@ Item {
                 textFormat: Text.PlainText
                 text: view.goalSec > 0 ? view.strings.t("stats.day.goalSub").arg(view.fmtClock(view.todayLive)).arg(view.fmtClock(view.goalSec)) : view.strings.t("stats.day.noGoal")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.caption
                 elide: Text.ElideRight
                 width: parent.width
@@ -349,7 +355,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: Style.space(14)
+            radius: view.glass ? Style.space(18) : Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -365,7 +371,7 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("stats.day.streakLabel")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.caption
                 font.letterSpacing: 1
                 elide: Text.ElideRight
@@ -374,8 +380,8 @@ Item {
               Text {
                 textFormat: Text.PlainText
                 text: String(view.streakDays)
-                color: Commons.Color.foreground
-                font.family: Style.font.family
+                color: view.foreground
+                font.family: view.uiFont
                 font.pixelSize: Style.font.heading
                 font.bold: true
               }
@@ -383,7 +389,7 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("stats.day.streakUnit")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.bodySmall
                 elide: Text.ElideRight
                 width: parent.width
@@ -401,7 +407,7 @@ Item {
             id: daySessionsPanel
             width: parent.width * 0.58
             height: parent.height
-            radius: Style.space(14)
+            radius: view.glass ? Style.space(18) : Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -415,7 +421,7 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("stats.day.recent")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.bodySmall
                 font.bold: true
               }
@@ -446,7 +452,7 @@ Item {
                     visible: view.recentSessions.length === 0
                     text: view.strings.t("stats.day.empty")
                     color: view.dimForeground
-                    font.family: Style.font.family
+                    font.family: view.uiFont
                     font.pixelSize: Style.font.bodySmall
                   }
 
@@ -465,7 +471,7 @@ Item {
                           textFormat: Text.PlainText
                           text: view.fmtSessionDate(modelData.endedAt)
                           color: view.dimForeground
-                          font.family: Style.font.family
+                          font.family: view.uiFont
                           font.pixelSize: Style.font.bodySmall
                           width: Style.space(96)
                           anchors.verticalCenter: parent.verticalCenter
@@ -473,8 +479,8 @@ Item {
                         Text {
                           textFormat: Text.PlainText
                           text: view.fmtClock(modelData.focusSec)
-                          color: Commons.Color.foreground
-                          font.family: Style.font.family
+                          color: view.foreground
+                          font.family: view.uiFont
                           font.pixelSize: Style.font.bodySmall
                           font.bold: true
                           width: Style.space(68)
@@ -483,8 +489,8 @@ Item {
                         Text {
                           textFormat: Text.PlainText
                           text: view.sessionModeLabel(modelData.mode)
-                          color: modelData.status === "abandoned" ? Commons.Color.urgent : view.dimForeground
-                          font.family: Style.font.family
+                          color: modelData.status === "abandoned" ? view.urgentColor : view.dimForeground
+                          font.family: view.uiFont
                           font.pixelSize: Style.font.caption
                           elide: Text.ElideRight
                           width: Style.space(160)
@@ -494,7 +500,7 @@ Item {
                           textFormat: Text.PlainText
                           text: modelData.task.length > 0 ? modelData.task : view.strings.t("task.none")
                           color: view.dimForeground
-                          font.family: Style.font.family
+                          font.family: view.uiFont
                           font.pixelSize: Style.font.caption
                           elide: Text.ElideRight
                           anchors.verticalCenter: parent.verticalCenter
@@ -518,7 +524,7 @@ Item {
           Rectangle {
             width: parent.width - daySessionsPanel.width - Style.space(16)
             height: parent.height
-            radius: Style.space(14)
+            radius: view.glass ? Style.space(18) : Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -532,15 +538,15 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("stats.week.title")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.bodySmall
                 font.bold: true
               }
               Text {
                 textFormat: Text.PlainText
                 text: view.fmtClock(view.weekTotal)
-                color: Commons.Color.foreground
-                font.family: Style.font.family
+                color: view.foreground
+                font.family: view.uiFont
                 font.pixelSize: Style.font.title
                 font.bold: true
               }
@@ -571,8 +577,8 @@ Item {
                         anchors.bottomMargin: -Style.space(18)
                         textFormat: Text.PlainText
                         text: modelData.wd
-                        color: modelData.isToday ? Commons.Color.foreground : view.dimForeground
-                        font.family: Style.font.family
+                        color: modelData.isToday ? view.foreground : view.dimForeground
+                        font.family: view.uiFont
                         font.pixelSize: Style.font.caption
                       }
                     }
@@ -603,7 +609,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: Style.space(14)
+            radius: view.glass ? Style.space(18) : Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -617,15 +623,15 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("stats.week.title")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.caption
                 font.letterSpacing: 1
               }
               Text {
                 textFormat: Text.PlainText
                 text: view.fmtClock(view.weekTotal)
-                color: Commons.Color.foreground
-                font.family: Style.font.family
+                color: view.foreground
+                font.family: view.uiFont
                 font.pixelSize: Style.font.heading
                 font.bold: true
               }
@@ -634,7 +640,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: Style.space(14)
+            radius: view.glass ? Style.space(18) : Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -648,15 +654,15 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("stats.week.average")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.caption
                 font.letterSpacing: 1
               }
               Text {
                 textFormat: Text.PlainText
                 text: view.fmtClock(view.weekAverage)
-                color: Commons.Color.foreground
-                font.family: Style.font.family
+                color: view.foreground
+                font.family: view.uiFont
                 font.pixelSize: Style.font.heading
                 font.bold: true
               }
@@ -665,7 +671,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: Style.space(14)
+            radius: view.glass ? Style.space(18) : Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -679,15 +685,15 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("stats.week.best")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.caption
                 font.letterSpacing: 1
               }
               Text {
                 textFormat: Text.PlainText
                 text: view.weekBest.secs > 0 ? view.weekBest.label + " · " + view.fmtClock(view.weekBest.secs) : "—"
-                color: Commons.Color.foreground
-                font.family: Style.font.family
+                color: view.foreground
+                font.family: view.uiFont
                 font.pixelSize: Style.font.title
                 font.bold: true
               }
@@ -698,7 +704,7 @@ Item {
         Rectangle {
           width: parent.width
           height: parent.height - weekCards.height - Style.space(16)
-          radius: Style.space(14)
+          radius: view.glass ? Style.space(18) : Style.space(14)
           color: view.panelFill
           border.width: Math.max(1, Style.space(1))
           border.color: view.panelBorder
@@ -723,8 +729,8 @@ Item {
                     anchors.top: parent.top
                     textFormat: Text.PlainText
                     text: modelData.secs > 0 ? view.fmtClock(modelData.secs) : "0m"
-                    color: modelData.isToday ? Commons.Color.foreground : view.dimForeground
-                    font.family: Style.font.family
+                    color: modelData.isToday ? view.foreground : view.dimForeground
+                    font.family: view.uiFont
                     font.pixelSize: Style.font.caption
                   }
 
@@ -748,7 +754,7 @@ Item {
                     textFormat: Text.PlainText
                     text: modelData.wd + " " + modelData.day
                     color: modelData.isToday ? view.accentColor : view.dimForeground
-                    font.family: Style.font.family
+                    font.family: view.uiFont
                     font.pixelSize: Style.font.bodySmall
                     font.bold: modelData.isToday
                   }
@@ -780,29 +786,33 @@ Item {
             spacing: Style.space(12)
 
             Button {
+              radius: view.glass ? height / 2 : Style.cornerRadius
+              fontFamily: view.uiFont
               focusable: false
               bordered: true
               text: view.strings.t("stats.month.prev")
               fontSize: Style.font.caption
-              foreground: Commons.Color.foreground
+              foreground: view.foreground
               accent: view.accentColor
               onClicked: view.shiftMonth(1)
             }
             Text {
               textFormat: Text.PlainText
               text: view.monthNames[view.monthData.month - 1] + " " + view.monthData.year
-              color: Commons.Color.foreground
-              font.family: Style.font.family
+              color: view.foreground
+              font.family: view.uiFont
               font.pixelSize: Style.font.title
               font.bold: true
               anchors.verticalCenter: parent.verticalCenter
             }
             Button {
+              radius: view.glass ? height / 2 : Style.cornerRadius
+              fontFamily: view.uiFont
               focusable: false
               bordered: true
               text: view.strings.t("stats.month.next")
               fontSize: Style.font.caption
-              foreground: Commons.Color.foreground
+              foreground: view.foreground
               accent: view.accentColor
               onClicked: view.shiftMonth(-1)
             }
@@ -813,7 +823,7 @@ Item {
             textFormat: Text.PlainText
             text: view.strings.t("stats.month.total").arg(view.fmtClock(view.monthData.total))
             color: view.accentColor
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.title
             font.bold: true
           }
@@ -828,7 +838,7 @@ Item {
             id: calendarPanel
             width: parent.width - monthRight.width - Style.space(16)
             height: parent.height
-            radius: Style.space(14)
+            radius: view.glass ? Style.space(18) : Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -855,7 +865,7 @@ Item {
                     text: modelData
                     horizontalAlignment: Text.AlignHCenter
                     color: view.dimForeground
-                    font.family: Style.font.family
+                    font.family: view.uiFont
                     font.pixelSize: Style.font.caption
                   }
                 }
@@ -879,9 +889,9 @@ Item {
                     height: Math.min(calContent.cellH, Style.space(140))
                     radius: Style.space(10)
                     color: modelData.blank ? "transparent"
-                      : (modelData.secs > 0 ? view.cellColor(modelData.secs) : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.055))
+                      : (modelData.secs > 0 ? view.cellColor(modelData.secs) : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.055))
                     border.width: !modelData.blank && modelData.isToday ? Math.max(1, Style.space(1)) : 0
-                    border.color: !modelData.blank && modelData.isToday ? Commons.Color.foreground : "transparent"
+                    border.color: !modelData.blank && modelData.isToday ? view.foreground : "transparent"
                     opacity: modelData.blank ? 0 : 1
 
                     Column {
@@ -891,8 +901,8 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         textFormat: Text.PlainText
                         text: modelData.blank ? "" : String(modelData.day)
-                        color: modelData.isToday ? Commons.Color.foreground : (modelData.secs > 0 ? Commons.Color.foreground : view.dimForeground)
-                        font.family: Style.font.family
+                        color: modelData.isToday ? view.foreground : (modelData.secs > 0 ? view.foreground : view.dimForeground)
+                        font.family: view.uiFont
                         font.pixelSize: Style.font.bodySmall
                         font.bold: modelData.blank ? false : modelData.isToday === true
                       }
@@ -901,8 +911,8 @@ Item {
                         visible: !modelData.blank && modelData.secs > 0
                         textFormat: Text.PlainText
                         text: modelData.blank || !(modelData.secs > 0) ? "" : view.fmtClock(modelData.secs)
-                        color: Commons.Color.foreground
-                        font.family: Style.font.family
+                        color: view.foreground
+                        font.family: view.uiFont
                         font.pixelSize: Style.font.caption
                         opacity: 0.85
                       }
@@ -926,7 +936,7 @@ Item {
                 id: summaryPanel
                 width: parent.width
                 height: summaryCol.implicitHeight + Style.space(40)
-                radius: Style.space(14)
+                radius: view.glass ? Style.space(18) : Style.space(14)
                 color: view.panelFill
                 border.width: Math.max(1, Style.space(1))
                 border.color: view.panelBorder
@@ -942,8 +952,8 @@ Item {
                   Text {
                     textFormat: Text.PlainText
                     text: view.strings.t("stats.month.total").arg(view.fmtClock(view.monthData.total))
-                    color: Commons.Color.foreground
-                    font.family: Style.font.family
+                    color: view.foreground
+                    font.family: view.uiFont
                     font.pixelSize: Style.font.title
                     font.bold: true
                     elide: Text.ElideRight
@@ -957,7 +967,7 @@ Item {
                       textFormat: Text.PlainText
                       text: view.strings.t("stats.month.activeDays")
                       color: view.dimForeground
-                      font.family: Style.font.family
+                      font.family: view.uiFont
                       font.pixelSize: Style.font.bodySmall
                     }
                     Text {
@@ -965,8 +975,8 @@ Item {
                       textFormat: Text.PlainText
                       text: view.monthActiveDays + " / " + view.monthData.days.length
                       horizontalAlignment: Text.AlignRight
-                      color: Commons.Color.foreground
-                      font.family: Style.font.family
+                      color: view.foreground
+                      font.family: view.uiFont
                       font.pixelSize: Style.font.bodySmall
                       font.bold: true
                     }
@@ -978,7 +988,7 @@ Item {
                       textFormat: Text.PlainText
                       text: view.strings.t("stats.month.average")
                       color: view.dimForeground
-                      font.family: Style.font.family
+                      font.family: view.uiFont
                       font.pixelSize: Style.font.bodySmall
                     }
                     Text {
@@ -986,8 +996,8 @@ Item {
                       textFormat: Text.PlainText
                       text: view.fmtClock(view.monthAverage)
                       horizontalAlignment: Text.AlignRight
-                      color: Commons.Color.foreground
-                      font.family: Style.font.family
+                      color: view.foreground
+                      font.family: view.uiFont
                       font.pixelSize: Style.font.bodySmall
                       font.bold: true
                     }
@@ -999,7 +1009,7 @@ Item {
                       textFormat: Text.PlainText
                       text: view.strings.t("stats.month.best")
                       color: view.dimForeground
-                      font.family: Style.font.family
+                      font.family: view.uiFont
                       font.pixelSize: Style.font.bodySmall
                     }
                     Text {
@@ -1007,8 +1017,8 @@ Item {
                       textFormat: Text.PlainText
                       text: view.monthBest.secs > 0 ? view.fmtDayKey(view.monthBest.key) + " · " + view.fmtClock(view.monthBest.secs) : "—"
                       horizontalAlignment: Text.AlignRight
-                      color: Commons.Color.foreground
-                      font.family: Style.font.family
+                      color: view.foreground
+                      font.family: view.uiFont
                       font.pixelSize: Style.font.bodySmall
                       font.bold: true
                       elide: Text.ElideRight
@@ -1025,7 +1035,7 @@ Item {
                     textFormat: Text.PlainText
                     text: view.strings.t("stats.month.legend")
                     color: view.dimForeground
-                    font.family: Style.font.family
+                    font.family: view.uiFont
                     font.pixelSize: Style.font.caption
                   }
                   Row {
@@ -1047,7 +1057,7 @@ Item {
               Rectangle {
                 width: parent.width
                 height: Math.max(Style.space(120), monthRight.height - summaryPanel.height - Style.space(16))
-                radius: Style.space(14)
+                radius: view.glass ? Style.space(18) : Style.space(14)
                 color: view.panelFill
                 border.width: Math.max(1, Style.space(1))
                 border.color: view.panelBorder
@@ -1063,7 +1073,7 @@ Item {
                     textFormat: Text.PlainText
                     text: view.strings.t("stats.month.topDays")
                     color: view.dimForeground
-                    font.family: Style.font.family
+                    font.family: view.uiFont
                     font.pixelSize: Style.font.bodySmall
                     font.bold: true
                   }
@@ -1072,7 +1082,7 @@ Item {
                     textFormat: Text.PlainText
                     text: view.strings.t("stats.day.empty")
                     color: view.dimForeground
-                    font.family: Style.font.family
+                    font.family: view.uiFont
                     font.pixelSize: Style.font.caption
                   }
                   Repeater {
@@ -1091,15 +1101,15 @@ Item {
                           textFormat: Text.PlainText
                           text: view.fmtDayKey(modelData.date)
                           color: view.dimForeground
-                          font.family: Style.font.family
+                          font.family: view.uiFont
                           font.pixelSize: Style.font.caption
                           width: Style.space(72)
                         }
                         Text {
                           textFormat: Text.PlainText
                           text: view.fmtClock(modelData.secs)
-                          color: Commons.Color.foreground
-                          font.family: Style.font.family
+                          color: view.foreground
+                          font.family: view.uiFont
                           font.pixelSize: Style.font.caption
                           font.bold: true
                           horizontalAlignment: Text.AlignRight
@@ -1148,7 +1158,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: Style.space(14)
+            radius: view.glass ? Style.space(18) : Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -1162,15 +1172,15 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("stats.year.totalLabel")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.caption
                 font.letterSpacing: 1
               }
               Text {
                 textFormat: Text.PlainText
                 text: view.yearData.year + " · " + view.fmtClock(view.yearData.total)
-                color: Commons.Color.foreground
-                font.family: Style.font.family
+                color: view.foreground
+                font.family: view.uiFont
                 font.pixelSize: Style.font.heading
                 font.bold: true
               }
@@ -1179,7 +1189,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: Style.space(14)
+            radius: view.glass ? Style.space(18) : Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -1193,15 +1203,15 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("stats.year.average")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.caption
                 font.letterSpacing: 1
               }
               Text {
                 textFormat: Text.PlainText
                 text: view.fmtClock(view.yearAverage)
-                color: Commons.Color.foreground
-                font.family: Style.font.family
+                color: view.foreground
+                font.family: view.uiFont
                 font.pixelSize: Style.font.heading
                 font.bold: true
               }
@@ -1210,7 +1220,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: Style.space(14)
+            radius: view.glass ? Style.space(18) : Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -1224,15 +1234,15 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t("stats.year.best")
                 color: view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.caption
                 font.letterSpacing: 1
               }
               Text {
                 textFormat: Text.PlainText
                 text: view.yearBest.secs > 0 ? view.monthNames[view.yearBest.month - 1] + " · " + view.fmtClock(view.yearBest.secs) : "—"
-                color: Commons.Color.foreground
-                font.family: Style.font.family
+                color: view.foreground
+                font.family: view.uiFont
                 font.pixelSize: Style.font.title
                 font.bold: true
               }
@@ -1293,8 +1303,8 @@ Item {
                     Text {
                       textFormat: Text.PlainText
                       text: view.monthNames[yearTile.modelData.month - 1]
-                      color: yearTile.modelData.secs > 0 ? Commons.Color.foreground : view.dimForeground
-                      font.family: Style.font.family
+                      color: yearTile.modelData.secs > 0 ? view.foreground : view.dimForeground
+                      font.family: view.uiFont
                       font.pixelSize: Style.font.bodySmall
                       font.bold: true
                       width: parent.width * 0.35
@@ -1304,7 +1314,7 @@ Item {
                       textFormat: Text.PlainText
                       text: yearTile.modelData.secs > 0 ? view.fmtClock(yearTile.modelData.secs) : view.strings.t("stats.year.empty")
                       color: yearTile.modelData.secs > 0 ? view.accentColor : view.dimForeground
-                      font.family: Style.font.family
+                      font.family: view.uiFont
                       font.pixelSize: Style.font.caption
                       horizontalAlignment: Text.AlignRight
                       width: parent.width * 0.65
@@ -1338,16 +1348,16 @@ Item {
                           radius: Math.max(2, Math.min(Style.space(4), miniCal.ch * 0.22))
                           color: modelData.blank ? "transparent"
                             : (modelData.secs > 0 ? view.cellColor(modelData.secs)
-                              : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.055))
+                              : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.055))
                           border.width: !modelData.blank && modelData.isToday ? Math.max(1, Style.space(1)) : 0
-                          border.color: !modelData.blank && modelData.isToday ? Commons.Color.foreground : "transparent"
+                          border.color: !modelData.blank && modelData.isToday ? view.foreground : "transparent"
                           opacity: modelData.blank ? 0 : 1
                           Text {
                             anchors.centerIn: parent
                             textFormat: Text.PlainText
                             text: modelData.blank ? "" : String(modelData.day)
-                            color: modelData.isToday ? Commons.Color.foreground : (modelData.secs > 0 ? Commons.Color.foreground : view.dimForeground)
-                            font.family: Style.font.family
+                            color: modelData.isToday ? view.foreground : (modelData.secs > 0 ? view.foreground : view.dimForeground)
+                            font.family: view.uiFont
                             font.pixelSize: Math.max(6, Math.min(Style.font.caption, miniCal.ch * 0.62))
                             font.bold: modelData.isToday === true
                           }

@@ -9,6 +9,8 @@ Item {
   property int from: 0
   property int to: 100
   property color accentColor: Commons.Color.accent
+  property color foreground: Commons.Color.foreground
+  property string fontFamily: Style.font.family
   signal moved(int value)
 
   width: 320
@@ -55,8 +57,8 @@ Item {
     width: Math.min(Style.space(190), parent.width * 0.48)
     textFormat: Text.PlainText
     text: root.label
-    color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.62)
-    font.family: Style.font.family
+    color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.62)
+    font.family: root.fontFamily
     font.pixelSize: Style.font.caption
     elide: Text.ElideRight
   }
@@ -70,7 +72,7 @@ Item {
     anchors.verticalCenter: parent.verticalCenter
     height: Style.space(8)
     radius: height / 2
-    color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.14)
+    color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.14)
 
     Rectangle {
       width: parent.width * Math.max(0, Math.min(1, (root.value - root.from) / Math.max(1, root.to - root.from)))
@@ -88,8 +90,8 @@ Item {
     horizontalAlignment: Text.AlignRight
     textFormat: Text.PlainText
     text: String(root.value)
-    color: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.62)
-    font.family: Style.font.family
+    color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.62)
+    font.family: root.fontFamily
     font.pixelSize: Style.font.caption
   }
 

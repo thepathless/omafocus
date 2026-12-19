@@ -18,24 +18,26 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 
 | File | Role |
 | --- | --- |
-| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.3.0. |
-| `Service.qml` | State owner: loads/migrates/saves via `omafocus-state`, tick/actions, notifications/chime, appearance/stream/delete/audio-failure actions, child controllers. |
+| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.4.0. |
+| `Service.qml` | State owner: loads/migrates/saves via `omafocus-state`, tick/actions, notifications/chime, appearance/stream/delete/audio-failure actions, Liquid Glass palette/token derivation, child controllers. |
+| `Theme.js` | Pure presentation palette: macOS system colors for dark/light Liquid Glass (`#0a84ff` / `#007aff` accents, `#f5f5f7` / `#1d1d1f` foreground, system red/yellow, panel/rim alphas) and `Liberation Sans` UI font choice. No state or I/O. |
 | `Model.js` | Pure schema v2 model, v1 migration, timer segments, day split credit, stats, year mini-month data, tasks, habits, settings, custom YouTube stream validation, hidden sounds, appearance, plain-text helper. |
 | `controllers/NotifyController.qml` | Queries/sets/restores Omarchy DND via `omarchy-shell notifications isDnd/setDnd` with explicit environment. |
-| `controllers/LockController.qml` | Per-monitor `PanelWindow` overlay shields, `ShortcutInhibitor`, exclusive keyboard, unmodified hold-Esc 10 s abandon, unmodified Space pause/resume, break screen, commitment console (tasks + ambient panels + centered cava hero), `EqVisualizer`. |
+| `controllers/LockController.qml` | Per-monitor full-screen `PanelWindow` overlay shields (`ExclusionMode.Ignore`), `ShortcutInhibitor`, exclusive keyboard, unmodified hold-Esc 10 s abandon, unmodified Space pause/resume, break screen, commitment console (tasks + ambient panels + centered cava hero + Current Task drop target), task drag state functions (`beginTaskDrag`/`updateTaskDrag`/`finishTaskDrag`), `EqVisualizer`, `GlassSheen`. |
 | `controllers/BlockController.qml` | Hyprland toplevel app blocking (close new, hide/restore existing) without root; async refresh settle timers. |
 | `controllers/HostsBlock.qml` | Timeout-wrapped pkexec lifecycle for the root hosts helper; stale marker recovery. |
 | `controllers/AudioController.qml` | Supervises the long-lived `omafocus-audio` helper with `--spectrum`, writes bounded mixer JSON lines, parses real audio spectrum frames and stream/sound failure lines. |
 | `views/*.qml` | `RoomView` timer page (open-ended Total Timer / Pomodoro switch, Reset pill + notice, centered cava equalizer ring), Stats with live year mini-month calendars, card-grid Ambient with streams/delete/restore, editable Tasks/Habits, Settings with Appearance, custom accent draft, domain validation, auto-scroll and full keyboard control. |
 | `components/EqVisualizer.qml` | Centered mirrored 48-bar cava-style spectrum canvas (24 bands) with smoothing, real audio input, static baseline under reduced motion. |
+| `components/GlassSheen.qml` | Transparent Liquid Glass finish only: specular top-left reflection, soft lower-right depth, thin spectral rim curves and top highlight. No opaque fill, no fake wallpaper; real desktop blur/refraction comes from Hyprland behind the low-alpha surface. |
 | `components/ValueSlider.qml` | Keyboard-focusable appearance slider (`←/→/↑/↓`, Shift ±5, PageUp/Down ±10, Home/End) with focus ring. |
 | `bin/omafocus-state` | Python3 `-I` stdlib helper: verified 0700/0600 bounded state read/write, compact UTF-8 line-framed stdin write. |
 | `bin/omafocus-audio` | Python3 `-I -S` stdlib mpv supervisor: one mpv per active sound, loop or yt-dlp stream, IPC volume for streams, child supervision, cleanup on EOF/SIGTERM, opt-in `--spectrum` monitor capture + pure-Python 24-band FFT. |
 | `bin/omafocus-hosts` | Optional root-owned bash helper: `/etc/hosts` marker block, IPv4+IPv6, domain validation, 200 max, projected-output size bound. |
 | `sounds/*.ogg` | 16 bundled loops normalised to about -21 LUFS integrated (peak-limited), each under 512 KiB (~4.5 MiB total); CC0/PD plus CC BY `thunderstorm.ogg`, credits in `SOUNDS_ATTRIBUTION.md`. |
 | `i18n/en.json` | English catalog, including mode-specific footer shortcuts, Appearance/Stream labels, lock console labels/hints and validation messages. |
-| `tests/` | `model.test.mjs` (42), `qa.test.mjs` (17), `test_state_helper.py` (15), `test_audio_helper.py` (23), `test_hosts_helper.py` (14). |
-| `docs/project/` | Memo (approved), research (2026-12-16/18/19), audits, history, hardening, technical. |
+| `tests/` | `model.test.mjs` (43), `qa.test.mjs` (18), `test_state_helper.py` (15), `test_audio_helper.py` (25), `test_hosts_helper.py` (14). |
+| `docs/project/` | Memo (approved), research (2026-12-16/18/19 incl. Liquid Glass source notes and journal proposal), audits, history, hardening, technical. |
 | `docs/superpowers/` | Approved architecture proposal and build plan. |
 
 ## Runtime facts
@@ -87,9 +89,12 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   or paused. Pomodoro break time is excluded from focus totals.
 - FocusOverlay renders a large centered card by default (about 1120x760 max)
   with a persisted `ui.fullscreen` flag toggled by the Full screen button or
-  `F`; the outer overlay is a dim scrim around the card. The bottom
-  `shortcutsBar` displays `shortcuts.<view>` (or `shortcuts.timerStudy` on the
-  study Timer page) from `i18n/en.json`.
+  `F`; in the default appearance the outer overlay is a dim scrim around the
+  card. In Liquid Glass the outer scrim is almost clear (alpha 0.06) and the
+  card is a low-alpha tinted layer over the live desktop (blur/refraction by
+  Hyprland layer rules), with `GlassSheen` adding only transparent specular
+  finish. The bottom `shortcutsBar` displays `shortcuts.<view>` (or
+  `shortcuts.timerStudy` on the study Timer page) from `i18n/en.json`.
 - Key routing: `keyCatcher` owns global keys when the overlay is open:
   `Escape` hides/returns, `Ctrl+1..6` switches pages, `F` toggles fullscreen,
   unmodified `Space` toggles the timer, and the active view's
@@ -126,11 +131,31 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   month)` computes the month offset and switches `statsTab` to `month`; key
   handling selects a month tile and opens it with Enter. Up/Down no longer
   mutates hidden `monthOffset` on Day/Week tabs.
-- Settings Appearance: `settings.appearance = { accent: "theme"|"warning"|"urgent"|"custom", customAccent: "#rrggbb" (3-digit expanded), glow: 0..100, opacity: 55..100, eqVisualizer: bool, eqIntensity: 0..100 }`.
-  Defaults follow the theme (`theme`, glow 55, opacity 98, visualizer true,
-  intensity 55). `Model.setAppearance` validates/merges, `resetAppearance`
-  restores defaults. `Service.accentColor`, `glowFactor`, `surfaceAlpha`,
-  `eqIntensity` and `visualizerActive` expose derived values. `EqVisualizer` is
+- Settings Appearance: `settings.appearance = { theme: "omarchy"|"liquid-glass", accent: "theme"|"warning"|"urgent"|"custom", customAccent: "#rrggbb" (3-digit expanded), glow: 0..100, opacity: 55..100, eqVisualizer: bool, eqIntensity: 0..100 }`.
+  Defaults follow the Omarchy theme (`theme: "omarchy"`, accent `theme`, glow
+  55, opacity 98, visualizer true, intensity 55);
+  `Model.setAppearance` validates/merges and rejects unknown themes back to
+  `omarchy`, `resetAppearance` restores defaults. `Theme.js` provides the
+  Liquid Glass dark/light system palette; `Service.liquidGlass`, `glassColor`,
+  `themeForeground`/`themeBackground`, `dimForeground`, `faintForeground`,
+  `panelFill`, `panelBorder`, `faintFill`, `placeholderColor`,
+  `selectionTextColor`, `glassRim`, `glassBase`, `glassCardAlpha`
+  (0.10–0.36 by opacity), `glassShieldAlpha` (0.16–0.44), `glassCardColor`,
+  `glassShieldColor`, and `uiFontFamily` expose derived values. In Liquid Glass
+  the default `theme` accent maps to macOS system blue (`#0a84ff` dark /
+  `#007aff` light); warning/urgent map to system yellow/red; custom accents
+  still win. Surfaces are genuinely transparent (no painted backdrop); real
+  desktop blur/refraction comes from Hyprland `layer_rule` `blur = true` +
+  `ignore_alpha = 0.08` for namespaces `thepathless-omafocus` and
+  `thepathless-omafocus-shield`, optionally with Hyprland 0.57's native
+  `decoration.blur.variant = "acrylic"` (clarity 0.35, refraction 30, bulb 64,
+  aberration 0.03). The two exact-namespace layer rules and variant config are
+  documented in README and applied to this machine's Hyprland config with a
+  backup/reload check; the plugin itself makes no config edits. `GlassSheen`
+  adds only transparent specular/iridescent finish. All views and the lock
+  console read the Service tokens; non-icon text uses `uiFontFamily`
+  (`Liberation Sans` for Liquid Glass, `Style.font.family` otherwise) while
+  Nerd Font icon glyphs keep `Style.font.family`. `EqVisualizer` is
   a centered mirrored cava-style bar canvas (24 bands, 48 bars) that reads real
   audio levels from `Service.audioSpectrum` (helper monitor capture, see below),
   smoothly follows them at 33 ms cadence, rests at baseline when silent or
@@ -185,15 +210,20 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 - Audio helper: `bin/omafocus-audio` validates/clamps the mixer message
   (`master`, `muted`, `sounds`, optional `streams` ≤ 8 with canonical URLs),
   resolves bundled loops safely under `sounds/` and creates one `mpv` per active
-  sound. Local loops use `--loop-file=inf`. Streams use `--no-video --no-terminal
-  --really-quiet --ytdl=yes --ytdl-format=bestaudio/best --no-resume-playback`
-  plus `--input-ipc-server=<private temp socket>`; volume changes on an existing
-  stream send `set_property volume` JSON over that socket (`send_mpv_volume`,
-  0.25 s bounded connect retry) and keep the same mpv PID; local loops still
-  restart on volume change. The stdin reader uses `select` with a 0.4 s timeout
-  and `AudioEngine.supervise()`: unexpected mpv exits are removed and reported
-  once to stderr (`stream/sound <id> stopped (exit N)`) surfacing as
-  `Service.audioError`; spawn failures also write a bounded stderr line.
+  sound. Local loops use `--loop-file=inf`; streams use `--no-video --no-terminal
+  --really-quiet --ytdl=yes --ytdl-format=bestaudio/best --no-resume-playback`.
+  Every player (local loop or stream) receives a private
+  `--input-ipc-server=<temp socket>`; volume/master/mute-effective changes send
+  `set_property volume` JSON over that socket (`send_mpv_volume`) and keep the
+  same mpv PID instead of restarting audio. If the IPC socket is not ready yet
+  the desired volume is stored as `pending_volume` and retried every 50 ms by
+  `AudioEngine.retry_volumes()` in the `select` loop (while pending, the loop
+  wait drops from 0.4 s to 0.05 s) until it succeeds or the desired value
+  reverts; a volume-only change never restarts a player. `AudioController`
+  coalesces state changes with a non-restarting 60 ms debounce. The stdin reader
+  uses `select` and `AudioEngine.supervise()`: unexpected mpv exits are removed
+  and reported once to stderr (`stream/sound <id> stopped (exit N)`) surfacing
+  as `Service.audioError`; spawn failures also write a bounded stderr line.
   Opt-in `--spectrum` (passed by `AudioController`) starts a `SpectrumMonitor`
   thread while at least one sound is active: it runs `/usr/bin/parec` on
   `@DEFAULT_MONITOR@` (s16le 16 kHz mono), analyzes 1024-sample frames with a
@@ -201,10 +231,12 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   attack/decay, and writes bounded JSON lines to stdout; when inactive it emits
   one zero frame, and on spawn/EOF it backs off instead of faking motion. Tests
   verify FFT tone placement, monitor JSON/zero behavior, and CLI `--spectrum`
-  start/stop. SIGTERM during startup cleanup re-raises `_Stop`, and EOF/SIGTERM
-  cleans children and IPC sockets; stale marker processes are reaped by identity
-  on next start. `mpv` + `yt-dlp` + `parec` are external runtime tools; the
-  plugin itself performs no network calls.
+  start/stop; volume tests cover local-loop IPC without restart, pending retry
+  cancellation and success in both `AudioEngine` and the `run()` select loop.
+  SIGTERM during startup cleanup re-raises `_Stop`, and EOF/SIGTERM cleans
+  children and IPC sockets; stale marker processes are reaped by identity on
+  next start. `mpv` + `yt-dlp` + `parec` are external runtime tools; the plugin
+  itself performs no network calls.
 - Commitment is flexible: `Model.setCommitment` arms before start or while
   idle/running/paused and does not require a Total Timer target (`totalSec == 0`
   is valid). Once started (`commitment.startedAt > 0`), `Service.committed` is
@@ -221,8 +253,12 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   timer. The commitment shield adds a console that keeps the lock intact:
   - centered hero with timer, centered cava spectrum, current task, hold-Esc
     progress; the active task row is selected after state load (`Qt.callLater`);
-  - left Tasks panel: checkboxes/Enter tick off, row click/T sets the current
-    session task, E edits inline (updates `session.task` when the active text
+  - left Tasks panel: checkboxes/Enter tick off, row click or drag-and-drop a
+    row onto the centered Current Task card sets the current session task via
+    `root.beginTaskDrag` / `updateTaskDrag` / `finishTaskDrag` (global drag
+    state including `taskDragScreen`, 8 px threshold, drop highlight, floating
+    ghost on the originating screen; dropping outside does nothing), T sets
+    current, E edits inline (updates `session.task` when the active text
     changed), N/add row adds a top-level task, arrows select/collapse;
   - right Ambient panel: master mute/unmute + ±5% master volume buttons, 4-column
     sound grid (built-ins + custom streams) with volume bars; click/Enter toggles
@@ -234,6 +270,13 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
     is never stolen back from an active inline input (`keyCatcher.focus: false`;
     explicit forceActiveFocus on ownership/actions). Inline add focus is deferred
     with `Qt.callLater` so the key event cannot steal focus back immediately.
+  - The per-monitor shield `PanelWindow` uses `exclusionMode:
+    ExclusionMode.Ignore` so the Omarchy bar's reserved top exclusive zone can
+    never clip or shrink the lock surface (verified against a fake Top-layer bar
+    with Normal exclusion: shield layer is `0 0 1920 1080`, not offset). In
+    Liquid Glass the shield background uses `glassShieldColor` and
+    `GlassSheen`, letting the real desktop show through blurred behind the
+    console.
 - `Service.isFocusBlocking` is focus running OR paused OR a started commitment
   even between saved segments; app and site blocking stay active while paused
   and clear on breaks/end. DND follows running focus only (restored while paused).
@@ -254,10 +297,13 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   resetting. `normalizeSegments` prevents overlap double-counting after clock
   rollback and keeps the newest 512 segments.
 - Hard lock: Quickshell `ShortcutInhibitor` on the focused shield + per-monitor
-  `WlrLayer.Overlay` shields with `WlrKeyboardFocus.Exclusive`; held Esc for
-  10,000 ms calls `abandonCommitment()`. Live config previously had one universal
-  `SUPER+SPACE` omacast bind and zero `dont_inhibit` binds; Hyprland skips binds
-  while an inhibitor is active. No Hyprland submap, no shared config edits.
+  full-screen `WlrLayer.Overlay` shields with `WlrKeyboardFocus.Exclusive` and
+  `ExclusionMode.Ignore`; held Esc for 10,000 ms calls `abandonCommitment()`.
+  Live config previously had one universal `SUPER+SPACE` omacast bind and zero
+  `dont_inhibit` binds; Hyprland skips binds while an inhibitor is active. No
+  Hyprland submap; the plugin performs no shared config edits (documented
+  Liquid Glass layer rules / acrylic blur variant are user config, applied to
+  this machine with a backup and `hyprctl reload`/`configerrors` check).
 - TTY switching (`Ctrl+Alt+F*`), root, another TTY/SSH and power button are outside
   a Wayland client's control; README states this.
 - Sites: helper installed once to `/usr/local/bin/omafocus-hosts`; plugin

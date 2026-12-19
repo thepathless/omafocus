@@ -267,6 +267,11 @@ class PureFunctionTests(unittest.TestCase):
             default_cmd[6], "--title=" + mod.marker_for(mod.UID, "cafe")
         )
         self.assertEqual(default_cmd[7:], ["--", "/s/cafe.ogg"])
+        ipc_cmd = mod.build_mpv_command(
+            "rain", 42, "/sounds/rain.ogg", mpv="/usr/bin/mpv", uid=1000, ipc_path="/tmp/rain.sock"
+        )
+        self.assertIn("--input-ipc-server=/tmp/rain.sock", ipc_cmd)
+        self.assertEqual(ipc_cmd[-2:], ["--", "/sounds/rain.ogg"])
 
     def test_stale_argv_matching(self):
         root = "/srv/omafocus-sounds"
@@ -417,13 +422,11 @@ class PureFunctionTests(unittest.TestCase):
 
 
 class SyncEngineTests(unittest.TestCase):
-    def test_sync_reconciles_start_stop_and_volume_restart(self):
+    def test_sync_reconciles_start_stop_and_local_volume_via_ipc(self):
         with tempfile.TemporaryDirectory() as tmp:
             sounds = make_sounds(tmp)
-            fake, log = make_fake_player(tmp)
-            old_mpv = mod.MPV
-            mod.MPV = str(fake)
-            engine = mod.AudioEngine(str(sounds))
+            fake, log = make_stream_ipc_player(tmp)
+            engine = mod.AudioEngine(str(sounds), mpv=str(fake))
             try:
                 state = mod.normalize_message(
                     {
@@ -439,9 +442,12 @@ class SyncEngineTests(unittest.TestCase):
                 joined = "\n".join(lines)
                 self.assertIn("--volume=42", joined)
                 self.assertIn("--volume=24", joined)
+                self.assertIn("--input-ipc-server=", joined)
                 self.assertIn(
                     "--title=omafocus-audio-%d-rain" % mod.UID, joined
                 )
+                for entry in engine.children.values():
+                    self.assertTrue(wait_until(lambda: os.path.exists(entry["ipc"])))
                 pids_before = {
                     sid: entry["proc"].pid for sid, entry in engine.children.items()
                 }
@@ -472,16 +478,14 @@ class SyncEngineTests(unittest.TestCase):
                         }
                     )
                 )
-                self.assertTrue(
-                    wait_until(lambda: len(read_log_lines(log)) >= log_count + 1)
-                )
-                new_lines = read_log_lines(log)[log_count:]
-                self.assertEqual(len(new_lines), 1)
-                self.assertIn("--volume=48", new_lines[0])
-                self.assertIn("omafocus-audio-%d-rain" % mod.UID, new_lines[0])
-                new_rain_pid = engine.children["rain"]["proc"].pid
-                self.assertNotEqual(new_rain_pid, pids_before["rain"])
-                self.assertTrue(wait_pid_gone(pids_before["rain"]))
+                self.assertEqual(engine.children["rain"]["proc"].pid, pids_before["rain"])
+                self.assertEqual(len(read_log_lines(log)), log_count)
+                ipc_log = Path(str(log) + ".ipc")
+                self.assertTrue(wait_until(
+                    lambda: ipc_log.exists()
+                    and '"volume", 48' in ipc_log.read_text()
+                ))
+                self.assertEqual(engine.children["rain"]["volume"], 48)
                 self.assertEqual(engine.children["cafe"]["proc"].pid, pids_before["cafe"])
                 log_count = len(read_log_lines(log))
 
@@ -508,7 +512,7 @@ class SyncEngineTests(unittest.TestCase):
                     )
                 )
                 self.assertEqual(engine.children, {})
-                self.assertTrue(wait_pid_gone(new_rain_pid))
+                self.assertTrue(wait_pid_gone(pids_before["rain"]))
                 self.assertEqual(len(read_log_lines(log)), log_count)
 
                 engine.sync(
@@ -523,7 +527,104 @@ class SyncEngineTests(unittest.TestCase):
                 self.assertEqual(engine.children, {})
             finally:
                 engine.stop_all()
+
+    def test_volume_change_retries_ipc_without_restarting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sounds = make_sounds(tmp, names=("rain",))
+            fake, log = make_fake_player(tmp)
+            old_send = mod.send_mpv_volume
+            attempts = []
+            def flaky(path, volume, timeout=0.25):
+                attempts.append((path, volume))
+                return len(attempts) >= 3
+            mod.send_mpv_volume = flaky
+            engine = mod.AudioEngine(str(sounds), mpv=str(fake))
+            try:
+                before = mod.normalize_message(
+                    {"master": 60, "muted": False, "sounds": {"rain": 70}}
+                )
+                after = mod.normalize_message(
+                    {"master": 60, "muted": False, "sounds": {"rain": 80}}
+                )
+                engine.sync(before)
+                self.assertTrue(wait_until(lambda: len(read_log_lines(log)) >= 1))
+                pid = engine.children["rain"]["proc"].pid
+                self.assertEqual(engine.children["rain"]["volume"], 42)
+
+                engine.sync(after)
+                self.assertEqual(engine.children["rain"]["proc"].pid, pid)
+                self.assertEqual(engine.children["rain"]["volume"], 42)
+                self.assertEqual(engine.children["rain"]["pending_volume"], 48)
+                self.assertTrue(engine.has_pending_volumes())
+                self.assertEqual(len(read_log_lines(log)), 1)
+
+                engine.retry_volumes()
+                self.assertEqual(engine.children["rain"]["volume"], 42)
+                self.assertEqual(len(attempts), 2)
+
+                engine.sync(before)
+                self.assertFalse(engine.has_pending_volumes())
+                self.assertEqual(engine.children["rain"]["volume"], 42)
+                engine.retry_volumes()
+                self.assertEqual(len(attempts), 2)
+
+                engine.sync(after)
+                self.assertEqual(engine.children["rain"]["volume"], 48)
+                self.assertFalse(engine.has_pending_volumes())
+                self.assertEqual(engine.children["rain"]["proc"].pid, pid)
+                self.assertEqual(attempts[-1][1], 48)
+                self.assertEqual(len(read_log_lines(log)), 1)
+            finally:
+                engine.stop_all()
+                mod.send_mpv_volume = old_send
+
+    def test_run_loop_retries_pending_volume_without_restarting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sounds = make_sounds(tmp, names=("rain",))
+            fake, log = make_stream_ipc_player(tmp)
+            old_send = mod.send_mpv_volume
+            old_mpv = mod.MPV
+            mod.MPV = str(fake)
+            state = {"calls": 0}
+            def flaky(ipc, volume, timeout=0.25):
+                state["calls"] += 1
+                if state["calls"] <= 2:
+                    return False
+                return old_send(ipc, volume, timeout)
+            mod.send_mpv_volume = flaky
+            read_fd, write_fd = os.pipe()
+            stream = os.fdopen(read_fd, "rb")
+            result = {}
+            def target():
+                try:
+                    result["rc"] = mod.run(str(sounds), stream=stream, cleanup_stale=False)
+                except BaseException as exc:  # pragma: no cover - diagnostic
+                    result["error"] = exc
+            thread = threading.Thread(target=target)
+            thread.start()
+            pids = []
+            try:
+                os.write(write_fd, b'{"master": 100, "muted": false, "sounds": {"rain": 50}}\n')
+                self.assertTrue(wait_until(lambda: len(read_log_lines(log)) >= 1))
+                pids = log_pids(read_log_lines(log))
+                self.assertEqual(len(pids), 1)
+                os.write(write_fd, b'{"master": 100, "muted": false, "sounds": {"rain": 80}}\n')
+                ipc_log = Path(str(log) + ".ipc")
+                self.assertTrue(wait_until(
+                    lambda: ipc_log.exists()
+                    and '"volume", 80' in ipc_log.read_text()
+                ))
+                self.assertEqual(log_pids(read_log_lines(log)), pids)
+                self.assertGreaterEqual(state["calls"], 3)
+            finally:
+                os.close(write_fd)
+                thread.join(5)
+                stream.close()
+                mod.send_mpv_volume = old_send
                 mod.MPV = old_mpv
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(result.get("rc"), 0)
+            self.assertTrue(wait_pid_gone(pids[0]))
 
     def test_run_kills_children_on_eof_in_process(self):
         with tempfile.TemporaryDirectory() as tmp:

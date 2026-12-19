@@ -29,11 +29,17 @@ Item {
     : (view === "settings" ? "views/SettingsView.qml" : "views/RoomView.qml"))))
   readonly property var todayStats: Model.todayTotals(state, service ? service.nowMs : Date.now())
   readonly property string todayText: strings.t("overlay.today").arg(Model.formatDuration(service ? service.todayFocusSec : Model.liveTodaySeconds(state, Date.now())))
-  readonly property color dimForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.62)
-  readonly property color faintForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.16)
-  readonly property color panelFill: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.045)
-  readonly property color panelBorder: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.16)
-  readonly property color errorColor: Commons.Color.urgent
+  readonly property bool glass: service ? service.liquidGlass === true : false
+  readonly property color foreground: service && service.themeForeground ? service.themeForeground : Commons.Color.foreground
+  readonly property color dimForeground: service && service.dimForeground ? service.dimForeground : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.62)
+  readonly property color faintForeground: service && service.faintForeground ? service.faintForeground : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.16)
+  readonly property color panelFill: service && service.panelFill ? service.panelFill : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.045)
+  readonly property color panelBorder: service && service.panelBorder ? service.panelBorder : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.16)
+  readonly property color errorColor: service && service.urgentColor ? service.urgentColor : Commons.Color.urgent
+  readonly property color glassBase: service && service.glassBase ? service.glassBase : Commons.Color.background
+  readonly property color glassCard: service && service.glassCardColor ? service.glassCardColor : Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, root.surfaceAlpha)
+  readonly property color glassRim: service && service.glassRim ? service.glassRim : root.panelBorder
+  readonly property string uiFont: service && service.uiFontFamily ? service.uiFontFamily : Style.font.family
   readonly property color accentColor: service && service.accentColor ? service.accentColor : Commons.Color.accent
   readonly property real surfaceAlpha: service && service.surfaceAlpha !== undefined ? service.surfaceAlpha : 0.98
   readonly property real glowFactor: service && service.glowFactor !== undefined ? service.glowFactor : 1
@@ -94,7 +100,9 @@ Item {
 
     Rectangle {
       anchors.fill: parent
-      color: Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, root.fullscreen ? root.surfaceAlpha : Math.max(0.28, root.surfaceAlpha - 0.36))
+      color: root.glass
+        ? Qt.rgba(0, 0, 0, root.fullscreen ? 0 : 0.06)
+        : Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, root.fullscreen ? root.surfaceAlpha : Math.max(0.28, root.surfaceAlpha - 0.36))
     }
 
     Rectangle {
@@ -102,10 +110,12 @@ Item {
       anchors.centerIn: parent
       width: root.fullscreen ? parent.width : Math.min(parent.width - Style.space(120), Style.space(1120))
       height: root.fullscreen ? parent.height : Math.min(parent.height - Style.space(110), Style.space(760))
-      radius: root.fullscreen ? 0 : Style.space(18)
-      color: Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, root.surfaceAlpha)
+      radius: root.fullscreen ? 0 : (root.glass ? Style.space(28) : Style.space(18))
+      color: root.glass
+        ? root.glassCard
+        : Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, root.surfaceAlpha)
       border.width: root.fullscreen ? 0 : Math.max(1, Style.space(1))
-      border.color: root.panelBorder
+      border.color: root.glass ? root.glassRim : root.panelBorder
       clip: true
 
       Keys.onPressed: function(event) {
@@ -143,10 +153,17 @@ Item {
         }
       }
 
+      GlassSheen {
+        anchors.fill: parent
+        service: root.service
+        strength: Math.max(0.55, Math.min(1.15, root.glowFactor))
+        visible: root.glass
+      }
+
       Canvas {
         id: aurora
         anchors.fill: parent
-        opacity: Math.max(0, Math.min(1, 0.9 * root.glowFactor))
+        opacity: root.glass ? 0 : Math.max(0, Math.min(1, 0.9 * root.glowFactor))
         property color tint: root.accentColor
         onTintChanged: requestPaint()
         onWidthChanged: requestPaint()
@@ -247,8 +264,8 @@ Item {
           Text {
             textFormat: Text.PlainText
             text: root.strings.t("app.wordmark")
-            color: Commons.Color.foreground
-            font.family: Style.font.family
+            color: root.foreground
+            font.family: root.uiFont
             font.pixelSize: Style.font.body
             font.bold: true
             font.letterSpacing: 2
@@ -260,7 +277,7 @@ Item {
           id: navRow
           anchors.horizontalCenter: parent.horizontalCenter
           anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(2)
+          spacing: root.glass ? Style.space(5) : Style.space(2)
 
           Repeater {
             model: root.navItems
@@ -270,13 +287,21 @@ Item {
               width: navLabel.implicitWidth + Style.space(18)
               height: Style.space(32)
 
+              Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                color: active ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16) : "transparent"
+                border.width: active ? Math.max(1, Style.space(1)) : 0
+                border.color: active ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.34) : "transparent"
+                visible: root.glass
+              }
               Text {
                 id: navLabel
                 anchors.centerIn: parent
                 textFormat: Text.PlainText
                 text: root.strings.t("nav." + modelData)
                 color: active ? root.accentColor : root.dimForeground
-                font.family: Style.font.family
+                font.family: root.uiFont
                 font.pixelSize: Style.font.bodySmall
                 font.bold: active
               }
@@ -287,7 +312,7 @@ Item {
                 height: Math.max(1, Style.space(2))
                 radius: height / 2
                 color: root.accentColor
-                visible: active
+                visible: active && !root.glass
               }
               MouseArea {
                 anchors.fill: parent
@@ -308,25 +333,29 @@ Item {
             textFormat: Text.PlainText
             text: root.todayText
             color: root.dimForeground
-            font.family: Style.font.family
+            font.family: root.uiFont
             font.pixelSize: Style.font.caption
             anchors.verticalCenter: parent.verticalCenter
           }
           Button {
             focusable: false
             bordered: true
+            radius: root.glass ? height / 2 : Style.cornerRadius
+            fontFamily: root.uiFont
             text: root.fullscreen ? root.strings.t("action.exitFullscreen") : root.strings.t("action.fullscreen")
             fontSize: Style.font.caption
-            foreground: Commons.Color.foreground
+            foreground: root.foreground
             accent: root.accentColor
             onClicked: if (root.service) root.service.toggleFullscreen()
           }
           Button {
             focusable: false
             bordered: true
+            radius: root.glass ? height / 2 : Style.cornerRadius
+            fontFamily: root.uiFont
             text: root.strings.t("action.hide")
             fontSize: Style.font.caption
-            foreground: Commons.Color.foreground
+            foreground: root.foreground
             accent: root.accentColor
             onClicked: root.dismiss()
           }
@@ -366,7 +395,7 @@ Item {
         textFormat: Text.PlainText
         text: root.shortcutsText
         color: root.dimForeground
-        font.family: Style.font.family
+        font.family: root.uiFont
         font.pixelSize: Style.font.caption
         elide: Text.ElideRight
       }
@@ -385,7 +414,7 @@ Item {
         width: Math.min(parent.width - Style.space(48), Style.space(720))
         height: Style.space(28)
         radius: Style.space(8)
-        color: Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.14)
+        color: Qt.rgba(root.errorColor.r, root.errorColor.g, root.errorColor.b, 0.14)
         visible: root.bannerText.length > 0
         z: 5
         Text {
@@ -394,7 +423,7 @@ Item {
           textFormat: Text.PlainText
           text: root.bannerText
           color: root.errorColor
-          font.family: Style.font.family
+          font.family: root.uiFont
           font.pixelSize: Style.font.bodySmall
           horizontalAlignment: Text.AlignHCenter
           elide: Text.ElideRight

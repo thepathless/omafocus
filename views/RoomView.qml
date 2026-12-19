@@ -11,6 +11,12 @@ import "../components"
 Item {
   id: view
   property var service: null
+  readonly property bool glass: service ? service.liquidGlass === true : false
+  readonly property color foreground: service && service.themeForeground ? service.themeForeground : Commons.Color.foreground
+  readonly property color urgentColor: service && service.urgentColor ? service.urgentColor : Commons.Color.urgent
+  readonly property color warningColor: service && service.warningColor ? service.warningColor : Commons.Color.warning
+  readonly property color selectionTextColor: service && service.selectionTextColor ? service.selectionTextColor : Commons.Color.background
+  readonly property string uiFont: service && service.uiFontFamily ? service.uiFontFamily : Style.font.family
 
   readonly property var state: service && service.state ? service.state : Model.defaultState(Date.now())
   readonly property var session: state.session
@@ -52,14 +58,14 @@ Item {
   }
   readonly property bool showingSaved: !study ? false : (!running && !paused && !commitmentArmed
     && service && service.savedNotice && service.savedNotice.length > 0)
-  readonly property color dimForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.58)
-  readonly property color faintForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.14)
-  readonly property color panelFill: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.04)
-  readonly property color panelBorder: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.14)
+  readonly property color dimForeground: service && service.dimForeground ? service.dimForeground : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.58)
+  readonly property color faintForeground: service && service.faintForeground ? service.faintForeground : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.14)
+  readonly property color panelFill: service && service.panelFill ? service.panelFill : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.04)
+  readonly property color panelBorder: service && service.panelBorder ? service.panelBorder : Qt.rgba(view.foreground.r, view.foreground.g, view.foreground.b, 0.14)
   readonly property color themeAccent: service && service.accentColor ? service.accentColor : Commons.Color.accent
   readonly property color accentColor: study ? view.themeAccent
-    : (session.phase === "short" ? Commons.Color.warning : (session.phase === "long" ? Commons.Color.foreground : view.themeAccent))
-  readonly property color statusColor: locked ? Commons.Color.urgent : (showingSaved ? view.themeAccent : (running ? view.accentColor : dimForeground))
+    : (session.phase === "short" ? view.warningColor : (session.phase === "long" ? view.foreground : view.themeAccent))
+  readonly property color statusColor: locked ? view.urgentColor : (showingSaved ? view.themeAccent : (running ? view.accentColor : dimForeground))
   readonly property bool modeLocked: session.status !== "idle" || commitmentArmed
   readonly property bool canArmCommit: session.phase === "focus" && !locked
     && (commitmentArmed ? !running : (session.status === "idle" || session.status === "running"))
@@ -162,7 +168,7 @@ Item {
                 textFormat: Text.PlainText
                 text: view.strings.t(modeOption.modelData.key)
                 color: modeOption.active ? view.themeAccent : view.dimForeground
-                font.family: Style.font.family
+                font.family: view.uiFont
                 font.pixelSize: Style.font.bodySmall
                 font.bold: modeOption.active
               }
@@ -204,7 +210,7 @@ Item {
             }
             ctx.beginPath()
             ctx.arc(cx, cy, radius, 0, Math.PI * 2)
-            ctx.strokeStyle = rgba(Commons.Color.foreground, 0.16)
+            ctx.strokeStyle = rgba(view.foreground, 0.16)
             ctx.lineWidth = line
             ctx.stroke()
             var start = -Math.PI / 2
@@ -226,7 +232,7 @@ Item {
             if (view.commitmentArmed) {
               ctx.beginPath()
               ctx.arc(cx, cy, radius - line * 4.5, 0, Math.PI * 2)
-              ctx.strokeStyle = rgba(Commons.Color.urgent, 0.55)
+              ctx.strokeStyle = rgba(view.urgentColor, 0.55)
               ctx.lineWidth = Math.max(1, line * 0.6)
               ctx.stroke()
             }
@@ -244,7 +250,7 @@ Item {
             text: view.phaseLabel
             horizontalAlignment: Text.AlignHCenter
             color: view.accentColor
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.bodySmall
             font.letterSpacing: 3
           }
@@ -256,7 +262,7 @@ Item {
             text: view.strings.t("timer.rollover").arg(view.rolloverText)
             horizontalAlignment: Text.AlignHCenter
             color: view.dimForeground
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.caption
           }
 
@@ -265,8 +271,8 @@ Item {
             textFormat: Text.PlainText
             text: view.timeText
             horizontalAlignment: Text.AlignHCenter
-            color: Commons.Color.foreground
-            font.family: Style.font.family
+            color: view.foreground
+            font.family: view.uiFont
             font.pixelSize: view.timePixelSize
             font.bold: true
             font.letterSpacing: -1
@@ -278,7 +284,7 @@ Item {
             text: view.statusLine
             horizontalAlignment: Text.AlignHCenter
             color: view.statusColor
-            font.family: Style.font.family
+            font.family: view.uiFont
             font.pixelSize: Style.font.bodySmall
             wrapMode: Text.WordWrap
           }
@@ -347,7 +353,7 @@ Item {
               textFormat: Text.PlainText
               text: view.strings.t(Model.presetLabelKey(presetChip.modelData))
               color: presetChip.active ? view.themeAccent : view.dimForeground
-              font.family: Style.font.family
+              font.family: view.uiFont
               font.pixelSize: Style.font.caption
             }
             MouseArea {
@@ -391,7 +397,7 @@ Item {
               textFormat: Text.PlainText
               text: view.strings.t("action.reset")
               color: view.dimForeground
-              font.family: Style.font.family
+              font.family: view.uiFont
               font.pixelSize: Style.font.caption
               anchors.verticalCenter: parent.verticalCenter
             }
@@ -409,10 +415,10 @@ Item {
           height: Style.space(32)
           radius: height / 2
           color: view.commitmentArmed
-            ? Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.13)
+            ? Qt.rgba(view.urgentColor.r, view.urgentColor.g, view.urgentColor.b, 0.13)
             : view.panelFill
           border.width: Math.max(1, Style.space(1))
-          border.color: view.commitmentArmed ? Commons.Color.urgent : view.panelBorder
+          border.color: view.commitmentArmed ? view.urgentColor : view.panelBorder
           opacity: view.canArmCommit ? 1.0 : 0.55
 
           Row {
@@ -423,7 +429,7 @@ Item {
             Text {
               textFormat: Text.PlainText
               text: view.locked ? "\u{F023}" : (view.commitmentArmed ? "\u{F023}" : "\u{F0130}")
-              color: view.commitmentArmed ? Commons.Color.urgent : view.dimForeground
+              color: view.commitmentArmed ? view.urgentColor : view.dimForeground
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
               anchors.verticalCenter: parent.verticalCenter
@@ -432,8 +438,8 @@ Item {
               textFormat: Text.PlainText
               text: view.locked ? view.strings.t("commit.pillLocked")
                 : (view.commitmentArmed ? view.strings.t("commit.pillArmed") : view.strings.t("commit.pill"))
-              color: view.commitmentArmed ? Commons.Color.urgent : view.dimForeground
-              font.family: Style.font.family
+              color: view.commitmentArmed ? view.urgentColor : view.dimForeground
+              font.family: view.uiFont
               font.pixelSize: Style.font.caption
               anchors.verticalCenter: parent.verticalCenter
             }

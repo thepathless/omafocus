@@ -16,6 +16,7 @@ var MODES = ["pomodoro", "study"]
 var VIEWS = ["timer", "stats", "tasks", "habits", "sounds", "settings"]
 var SOUND_IDS = ["rain", "thunderstorm", "ocean", "stream", "forest", "birds", "wind", "summer-night", "chimes", "fireplace", "cafe", "boat", "piano", "guitar", "lofi-study", "lofi-night"]
 var ACCENT_ROLES = ["theme", "warning", "urgent", "custom"]
+var APPEARANCE_THEMES = ["omarchy", "liquid-glass"]
 var STATS_TABS = ["day", "week", "month", "year"]
 
 var MAX_TASK_LENGTH = 200
@@ -172,6 +173,7 @@ function defaultCommitment() {
 
 function defaultAppearance() {
   return {
+    theme: "omarchy",
     accent: "theme",
     customAccent: "",
     glow: 55,
@@ -342,6 +344,7 @@ function normalizeHexColor(value) {
 function normalizeAppearance(raw) {
   var out = defaultAppearance()
   var r = raw && typeof raw === "object" ? raw : {}
+  out.theme = APPEARANCE_THEMES.indexOf(r.theme) !== -1 ? r.theme : "omarchy"
   out.accent = ACCENT_ROLES.indexOf(r.accent) !== -1 ? r.accent : "theme"
   out.customAccent = normalizeHexColor(r.customAccent)
   out.glow = safeInt(r.glow, 55, 0, 100)
@@ -1692,7 +1695,7 @@ function setAppearance(state, values, now) {
   if (!values || typeof values !== "object") return current
   var next = clone(current)
   var merged = clone(next.settings.appearance)
-  var keys = ["accent", "customAccent", "glow", "opacity", "eqVisualizer", "eqIntensity"]
+  var keys = ["theme", "accent", "customAccent", "glow", "opacity", "eqVisualizer", "eqIntensity"]
   for (var i = 0; i < keys.length; i++) {
     var k = keys[i]
     if (Object.prototype.hasOwnProperty.call(values, k)) merged[k] = values[k]

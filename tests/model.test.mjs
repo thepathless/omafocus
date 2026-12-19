@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { loadModel } from './helpers/load-logic.mjs'
+import { loadModel, loadTheme } from './helpers/load-logic.mjs'
 
 const Model = loadModel()
+const Theme = loadTheme()
 const T0 = new Date(2026, 11, 16, 10, 0, 0).getTime()
 const snap = value => JSON.parse(JSON.stringify(value))
 
@@ -538,23 +539,49 @@ test('dndHold normalizes and round-trips through state normalization', () => {
 
 test('appearance defaults, hex validation and live setters', () => {
   let s = Model.defaultState(T0)
+  assert.equal(s.settings.appearance.theme, 'omarchy')
   assert.equal(s.settings.appearance.accent, 'theme')
   assert.equal(s.settings.appearance.glow, 55)
   assert.equal(s.settings.appearance.eqVisualizer, true)
   assert.equal(Model.normalizeHexColor('#AbC'), '#aabbcc')
   assert.equal(Model.normalizeHexColor('#112233'), '#112233')
   assert.equal(Model.normalizeHexColor('red'), '')
-  s = Model.setAppearance(s, { accent: 'custom', customAccent: '#4FD6C4', glow: 120, opacity: 10, eqIntensity: 77, eqVisualizer: false }, T0)
+  s = Model.setAppearance(s, { theme: 'liquid-glass', accent: 'custom', customAccent: '#4FD6C4', glow: 120, opacity: 10, eqIntensity: 77, eqVisualizer: false }, T0)
+  assert.equal(s.settings.appearance.theme, 'liquid-glass')
   assert.equal(s.settings.appearance.accent, 'custom')
   assert.equal(s.settings.appearance.customAccent, '#4fd6c4')
   assert.equal(s.settings.appearance.glow, 100)
   assert.equal(s.settings.appearance.opacity, 55)
   assert.equal(s.settings.appearance.eqIntensity, 77)
   assert.equal(s.settings.appearance.eqVisualizer, false)
+  s = Model.setAppearance(s, { theme: 'not-a-theme' }, T0)
+  assert.equal(s.settings.appearance.theme, 'omarchy')
+  s = Model.setAppearance(s, { theme: 'liquid-glass' }, T0)
   s = Model.resetAppearance(s, T0)
+  assert.equal(s.settings.appearance.theme, 'omarchy')
   assert.equal(s.settings.appearance.accent, 'theme')
   assert.equal(s.settings.appearance.glow, 55)
   assert.equal(s.settings.appearance.eqVisualizer, true)
+})
+
+test('Theme.js provides bounded Liquid Glass dark/light palettes', () => {
+  assert.equal(Theme.isLiquid('liquid-glass'), true)
+  assert.equal(Theme.isLiquid('omarchy'), false)
+  assert.equal(Theme.palette('omarchy', false), null)
+  const dark = Theme.palette('liquid-glass', false)
+  const light = Theme.palette('liquid-glass', true)
+  assert.equal(dark.accent, '#0a84ff')
+  assert.equal(light.accent, '#007aff')
+  assert.equal(dark.foreground, '#f5f5f7')
+  assert.equal(light.foreground, '#1d1d1f')
+  assert.equal(dark.mode, 'dark')
+  assert.equal(light.mode, 'light')
+  for (const key of ['accent', 'foreground', 'background', 'base', 'panel', 'panelBorder', 'rim', 'red', 'yellow', 'blue', 'indigo', 'purple', 'cyan', 'pink']) {
+    assert.match(dark[key], /^#[0-9a-f]{6}$/, `dark palette ${key}`)
+    assert.match(light[key], /^#[0-9a-f]{6}$/, `light palette ${key}`)
+  }
+  assert.equal(Theme.fontFamily('liquid-glass'), 'Liberation Sans')
+  assert.equal(Theme.fontFamily('omarchy'), '')
 })
 
 test('custom YouTube streams validate, canonicalize, cap, delete and hide sounds', () => {
