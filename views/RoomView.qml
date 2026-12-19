@@ -88,6 +88,7 @@ Item {
     resetFlashTimer.restart()
   }
   function handleKey(event) {
+    if ((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) !== 0) return false
     if (!view.service) return false
     if (event.key === Qt.Key_M) {
       if (!view.modeLocked) view.chooseMode(view.study ? "pomodoro" : "study")

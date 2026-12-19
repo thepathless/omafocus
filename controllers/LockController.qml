@@ -146,24 +146,28 @@ Item {
         focus: shieldWin.ownsKeyboard || shieldWin.ownsBreakKeys
         onActiveFocusChanged: if (!activeFocus && root.holding) root.cancelHold()
 
+        function plainKey(event) {
+          return (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier)) === 0
+        }
+
         Keys.onPressed: function(event) {
           if (event.isAutoRepeat) {
             event.accepted = true
             return
           }
           if (root.committed) {
-            if (event.key === Qt.Key_Escape) {
+            if (event.key === Qt.Key_Escape && plainKey(event)) {
               root.startHold(shieldWin.screenName)
-            } else if (event.key === Qt.Key_Space && root.service) {
+            } else if (event.key === Qt.Key_Space && plainKey(event) && root.service) {
               root.service.toggle()
             }
             event.accepted = true
             return
           }
           if (root.breakVisible) {
-            if (event.key === Qt.Key_Escape) {
+            if (event.key === Qt.Key_Escape && plainKey(event)) {
               root.service.dismissBreakOverlay()
-            } else if (event.key === Qt.Key_Space) {
+            } else if (event.key === Qt.Key_Space && plainKey(event)) {
               if (root.service) root.service.toggle()
             }
             event.accepted = true

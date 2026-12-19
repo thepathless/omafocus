@@ -50,7 +50,8 @@ every timer/blocking feature keep working without it).
   `Shift+↑/↓` or `+/-` adjust the selected volume, `Enter` toggles, `Del` removes.
   `A` focuses the link field to add a YouTube live/video URL (up to 8; shown as
   `YouTube · online`); invalid, duplicate and full-list links get specific
-  messages, and a stream that fails or stops is reported in the error line.
+  messages, and a stream that fails or stops resets its card to off and shows
+  the error (trying it again clears the error and retries).
   `M` toggles Sound, `S` stops all audio, and `R` restores removed built-ins;
   removed custom links are deleted. Master volume, auto-start with focus, and
   **Stop all audio** live in the header. Sources/credits are in
@@ -81,14 +82,15 @@ every timer/blocking feature keep working without it).
   and mouse wheels travel a useful distance without changing volumes.
 - **Flexible commitment mode** - arm it before starting or while already
   running, including open-ended Total Timer with no target. While committed the
-  room is locked behind exclusive shields and `ShortcutInhibitor`; `Space`
-  pauses/saves Total Timer (or pauses/resumes Pomodoro), and the lock screen
-  shows PAUSED/FOCUSING with elapsed/remaining time. Hold `Esc` for **10
-  seconds** to end commitment; time is always credited to Stats (abandoned time
-  is marked abandoned, never lost). DND/app/site blocking follow the focus
+  room is locked behind exclusive shields and `ShortcutInhibitor`; plain
+  `Space` pauses/saves Total Timer (or pauses/resumes Pomodoro), and the lock
+  screen shows PAUSED/FOCUSING with elapsed/remaining time. Modified shortcuts
+  such as `SUPER+SPACE` are swallowed without acting. Hold plain `Esc` for
+  **10 seconds** to end commitment; time is always credited to Stats (abandoned
+  time is marked abandoned, never lost). DND/app/site blocking follow the focus
   session; DND is restored after focus.
-- **Break screen** - optional full-screen break overlay on every monitor; `Esc`
-  dismisses it, `Space` starts/pauses the break.
+- **Break screen** - optional full-screen break overlay on every monitor; plain
+  `Esc` dismisses it, plain `Space` starts/pauses the break.
 - **Theme-native and private** - colors come from Omarchy theme roles, every text
   element is plain text, state is written atomically with `0700`/`0600` permissions
   and never on timer ticks. Legacy unreadable settings files are ignored rather

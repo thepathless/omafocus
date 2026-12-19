@@ -158,6 +158,7 @@ Item {
     streamInput.selectAll()
   }
   function handleKey(event) {
+    if ((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) !== 0) return false
     if (view.allDefs.length === 0 && event.key !== Qt.Key_A) return false
     var n = view.allDefs.length
     if (event.key === Qt.Key_A) {

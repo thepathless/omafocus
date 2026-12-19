@@ -129,6 +129,7 @@ Item {
     if (view.service && view.service.showStatsMonth) view.service.showStatsMonth(year, month)
   }
   function handleKey(event) {
+    if ((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) !== 0) return false
     if (event.key >= Qt.Key_1 && event.key <= Qt.Key_4) {
       var idx = event.key - Qt.Key_1
       if (idx < view.tabs.length) view.setTab(view.tabs[idx])

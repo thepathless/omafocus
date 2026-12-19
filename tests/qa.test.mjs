@@ -267,13 +267,27 @@ test('controllers pass required environments and hardening fixes are wired', () 
     assert.ok(notify.includes(token), `NotifyController missing ${token}`)
   }
   const audio = qmlByName['controllers/AudioController.qml']
-  for (const token of ['"PATH":', 'i < 64', 'stableTimer', 'onTriggered: root.restartDelay = 1000']) {
+  for (const token of ['"PATH":', 'i < 64', 'stableTimer', 'onTriggered: root.restartDelay = 1000', 'handleErrorLine', 'suppressErrorClear', 'handleAudioFailure']) {
     assert.ok(audio.includes(token), `AudioController missing ${token}`)
+  }
+  const serviceSrc = qmlByName['Service.qml']
+  for (const token of ['function handleAudioFailure', 'Model.setSoundVolume(root.state, key, 0']) {
+    assert.ok(serviceSrc.includes(token), `Service missing ${token}`)
   }
   const startBody = audio.slice(audio.indexOf('onStarted: function() {'), audio.indexOf('onExited: function(code) {'))
   assert.ok(!startBody.includes('restartDelay = 1000'), 'AudioController must not reset backoff on every spawn')
   const lock = qmlByName['controllers/LockController.qml']
   assert.ok(lock.includes('if (!activeFocus && root.holding) root.cancelHold()'))
+  assert.ok(lock.includes('function plainKey(event)'), 'LockController must ignore modified Space/Escape shortcuts')
+  for (const token of ['Key_Escape && plainKey(event)', 'Key_Space && plainKey(event)']) {
+    assert.ok(lock.includes(token), `LockController missing ${token}`)
+  }
+  for (const rel of ['views/RoomView.qml', 'views/StatsView.qml', 'views/TasksView.qml', 'views/HabitsView.qml', 'views/SoundsView.qml', 'views/SettingsView.qml']) {
+    const src = qmlByName[rel]
+    const at = src.indexOf('function handleKey(event)')
+    assert.ok(at >= 0, `${rel} missing handleKey`)
+    assert.ok(src.slice(at, at + 180).includes('Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier'), `${rel} handleKey must ignore Ctrl/Alt/Meta`)
+  }
   const block = qmlByName['controllers/BlockController.qml']
   for (const token of ['refreshSettle', 'closeSettle', 'hideExistingBlocked()']) {
     assert.ok(block.includes(token), `BlockController missing ${token}`)

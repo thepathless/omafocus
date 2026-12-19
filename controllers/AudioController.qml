@@ -29,6 +29,7 @@ Item {
     return String(text || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200)
   }
 
+  property bool suppressErrorClear: false
   function activeSounds() {
     if (!service || !service.ready) return {}
     var st = service.state
@@ -77,7 +78,22 @@ Item {
     if (line.length > 8192) line = "{\"master\":0,\"muted\":true,\"sounds\":{}}\n"
     if (line === root.lastSent) return
     root.lastSent = line
+    if (!root.suppressErrorClear) root.lastError = ""
+    root.suppressErrorClear = false
     player.write(line)
+  }
+
+  function handleErrorLine(line) {
+    var text = String(line || "")
+    if (root.lastError.length < 300) root.lastError = root.cleanError(text)
+    var match = /(?:sound|stream) ([a-z0-9][a-z0-9_-]{0,31}) stopped/.exec(text)
+    if (!match || !root.service || typeof root.service.handleAudioFailure !== "function") return
+    var id = match[1]
+    var volume = root.service.state && root.service.state.settings && root.service.state.settings.sounds
+      ? Number(root.service.state.settings.sounds[id] || 0) : 0
+    if (!(volume > 0)) return
+    root.suppressErrorClear = true
+    root.service.handleAudioFailure(id)
   }
 
   function hasActiveSounds() {
@@ -107,9 +123,7 @@ Item {
       onRead: function(line) { /* helper is silent on stdout */ }
     }
     stderr: SplitParser {
-      onRead: function(line) {
-        if (root.lastError.length < 300) root.lastError = root.cleanError(line)
-      }
+      onRead: function(line) { root.handleErrorLine(line) }
     }
     onStarted: function() {
       root.started = true

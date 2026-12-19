@@ -506,6 +506,14 @@ Item {
     if (!root.ready) return
     commit(Model.restoreHiddenSounds(root.state, Date.now()), true)
   }
+  function handleAudioFailure(id) {
+    if (!root.ready) return
+    var key = String(id === undefined || id === null ? "" : id).toLowerCase()
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(key)) return
+    var volume = root.state.settings.sounds ? Number(root.state.settings.sounds[key] || 0) : 0
+    if (!(volume > 0)) return
+    commit(Model.setSoundVolume(root.state, key, 0, Date.now()), true)
+  }
   function setAppearanceValue(key, value) {
     if (!root.ready) return
     var patch = {}

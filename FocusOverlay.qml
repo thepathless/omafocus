@@ -221,7 +221,7 @@ Item {
               return
             }
           }
-          if (event.key === Qt.Key_Space) {
+          if (event.key === Qt.Key_Space && (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier)) === 0) {
             root.service.toggle()
             event.accepted = true
           }

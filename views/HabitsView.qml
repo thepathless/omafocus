@@ -65,6 +65,7 @@ Item {
     habitInput.selectAll()
   }
   function handleKey(event) {
+    if ((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) !== 0) return false
     if (event.key === Qt.Key_N) { view.focusNewHabit(); return true }
     if (view.habitCards.length === 0) return false
     var item = view.habitCards[view.selectedIndex]

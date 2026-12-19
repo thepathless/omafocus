@@ -18,11 +18,11 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 
 | File | Role |
 | --- | --- |
-| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.2.1. |
+| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.2.2. |
 | `Service.qml` | State owner: loads/migrates/saves via `omafocus-state`, tick/actions, notifications/chime, appearance/stream/delete actions, child controllers. |
 | `Model.js` | Pure schema v2 model, v1 migration, timer segments, day split credit, stats, year mini-month data, tasks, habits, settings, custom YouTube stream validation, hidden sounds, appearance, plain-text helper. |
 | `controllers/NotifyController.qml` | Queries/sets/restores Omarchy DND via `omarchy-shell notifications isDnd/setDnd` with explicit environment. |
-| `controllers/LockController.qml` | Per-monitor `PanelWindow` overlay shields, `ShortcutInhibitor`, exclusive keyboard, hold-Esc 10 s abandon, break screen, `EqVisualizer` behind lock content. |
+| `controllers/LockController.qml` | Per-monitor `PanelWindow` overlay shields, `ShortcutInhibitor`, exclusive keyboard, unmodified hold-Esc 10 s abandon, unmodified Space pause/resume, break screen, `EqVisualizer` behind lock content. |
 | `controllers/BlockController.qml` | Hyprland toplevel app blocking (close new, hide/restore existing) without root; async refresh settle timers. |
 | `controllers/HostsBlock.qml` | Timeout-wrapped pkexec lifecycle for the root hosts helper; stale marker recovery. |
 | `controllers/AudioController.qml` | Supervises the long-lived `omafocus-audio` helper and writes bounded mixer JSON lines including active custom stream URLs. |
@@ -92,12 +92,14 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   study Timer page) from `i18n/en.json`.
 - Key routing: `keyCatcher` owns global keys when the overlay is open:
   `Escape` hides/returns, `Ctrl+1..6` switches pages, `F` toggles fullscreen,
-  `Space` toggles the timer, and the active view's `handleKey(event)` runs first
-  (`RoomView`: M/R/C/1-3; `StatsView`: tabs/months/year Enter, Up/Down only on
-  Month; `SoundsView`: row-aware arrows, Shift+arrows/±, Enter, Del, A, M
-  master, S stop-all, R restore; `TasksView`/`HabitsView`: arrows, Enter, E, N,
-  Delete only (not Backspace), S subtask, Left/Right collapse/expand in Tasks;
-  `SettingsView`: wheel/arrow scroll). Each view gets a `returnFocus` callback
+  unmodified `Space` toggles the timer, and the active view's
+  `handleKey(event)` runs first (each view ignores Ctrl/Alt/Meta so system
+  shortcuts cannot trigger page actions; `RoomView`: M/R/C/1-3; `StatsView`:
+  tabs/months/year Enter, Up/Down only on Month; `SoundsView`: row-aware arrows,
+  Shift+arrows/±, Enter, Del, A, M master, S stop-all, R restore;
+  `TasksView`/`HabitsView`: arrows, Enter, E, N, Delete only (not Backspace),
+  S subtask, Left/Right collapse/expand in Tasks; `SettingsView`: wheel/arrow
+  scroll). Each view gets a `returnFocus` callback
   restoring `keyCatcher`. `card` has a fallback handler for Tab/Escape/Ctrl+1-6/F
   and forwards Up/Down/PageUp/PageDown to the active view when a Settings
   control owns focus, so arrow scrolling still works on a focused Button.
@@ -152,8 +154,11 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   `Enter` toggles, `Del` removes, `A` focuses link input, `M` toggles Sound,
   `S` stops all audio, `R` restores removed built-ins (when any). Invalid,
   duplicate and max-stream links get specific error messages and keep the input
-  focused. A stream/helper child that exits unexpectedly is reported on the
-  error line.
+  focused. Invalid, duplicate and max-stream links get specific error messages
+  and keep the input focused. A stream/helper child that exits unexpectedly is
+  reported on the error line; a `stream/sound <id> stopped` failure resets that
+  sound's volume to 0 (`Service.handleAudioFailure`) so the card turns off, and
+  a later retry clears the stale error before the helper starts it again.
 - Audio runtime: `Service.audioActive = ready && settings.soundEnabled &&
   audioStarted`. `audioStarted` is set by explicit sound interactions
   (`setSoundEnabled(true)`, valid-ID `setSoundVolume > 0`, `addCustomStream`),
@@ -195,7 +200,10 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   abandons: active segments' elapsed seconds are credited as abandoned (pause
   gaps excluded) and Pomodoro cycles are not incremented. `LockController`
   cancels a held Esc when the shield's keyCatcher loses active focus,
-  `ownsKeyboard` drops, `focusedScreen` changes, or commitment clears.
+  `ownsKeyboard` drops, `focusedScreen` changes, or commitment clears. The lock
+  and break keyCatcher only acts on unmodified Esc/Space (`plainKey`), so a
+  blocked global chord such as `SUPER+SPACE` is swallowed without toggling the
+  timer.
 - `Service.isFocusBlocking` is focus running OR paused OR a started commitment
   even between saved segments; app and site blocking stay active while paused
   and clear on breaks/end. DND follows running focus only (restored while paused).

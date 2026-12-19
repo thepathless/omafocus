@@ -78,6 +78,7 @@ Item {
     taskInput.selectAll()
   }
   function handleKey(event) {
+    if ((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) !== 0) return false
     if (event.key === Qt.Key_N) { view.focusNewTask(); return true }
     if (view.flat.length === 0) return false
     var item = view.flat[view.selectedIndex]

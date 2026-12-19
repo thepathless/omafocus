@@ -123,6 +123,7 @@ Item {
     }
   }
   function handleKey(event) {
+    if ((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) !== 0) return false
     if (event.key === Qt.Key_Up) {
       settingsFlick.contentY = Math.max(0, settingsFlick.contentY - Style.space(150))
       return true
