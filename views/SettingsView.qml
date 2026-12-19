@@ -225,7 +225,6 @@ Item {
         Row {
           spacing: Style.space(8)
           Button {
-            radius: view.glass ? height / 2 : Style.cornerRadius
             fontFamily: view.uiFont
             focusable: true
             bordered: true
@@ -237,7 +236,6 @@ Item {
             onClicked: view.setDnd(!view.settings.dnd)
           }
           Button {
-            radius: view.glass ? height / 2 : Style.cornerRadius
             fontFamily: view.uiFont
             focusable: true
             bordered: true
@@ -249,7 +247,6 @@ Item {
             onClicked: view.setBreakOverlay(!view.settings.breakOverlay)
           }
           Button {
-            radius: view.glass ? height / 2 : Style.cornerRadius
             fontFamily: view.uiFont
             focusable: true
             bordered: true
@@ -277,11 +274,6 @@ Item {
             foreground: view.foreground
             accent: view.accentColor
             fontFamily: view.uiFont
-            Binding {
-              target: goalHoursField.field.background
-              property: "radius"
-              value: view.glass ? Style.space(10) : Style.cornerRadius
-            }
             label: view.strings.t("settings.goalHours")
             value: Math.floor(view.settings.dailyGoalSec / 3600)
             from: 0
@@ -296,11 +288,6 @@ Item {
             foreground: view.foreground
             accent: view.accentColor
             fontFamily: view.uiFont
-            Binding {
-              target: goalMinutesField.field.background
-              property: "radius"
-              value: view.glass ? Style.space(10) : Style.cornerRadius
-            }
             label: view.strings.t("settings.goalMinutes")
             value: Math.floor((view.settings.dailyGoalSec % 3600) / 60)
             from: 0
@@ -327,11 +314,6 @@ Item {
             foreground: view.foreground
             accent: view.accentColor
             fontFamily: view.uiFont
-            Binding {
-              target: resetHoursField.field.background
-              property: "radius"
-              value: view.glass ? Style.space(10) : Style.cornerRadius
-            }
             label: view.strings.t("settings.goalHours")
             value: Math.floor(view.settings.dayResetMin / 60)
             from: 0
@@ -346,11 +328,6 @@ Item {
             foreground: view.foreground
             accent: view.accentColor
             fontFamily: view.uiFont
-            Binding {
-              target: resetMinutesField.field.background
-              property: "radius"
-              value: view.glass ? Style.space(10) : Style.cornerRadius
-            }
             label: view.strings.t("settings.goalMinutes")
             value: view.settings.dayResetMin % 60
             from: 0
@@ -400,7 +377,6 @@ Item {
               { id: "liquid-glass", key: "settings.theme.liquidGlass" }
             ]
             Button {
-              radius: view.glass ? height / 2 : Style.cornerRadius
               fontFamily: view.uiFont
               required property var modelData
               focusable: true
@@ -427,7 +403,6 @@ Item {
           Repeater {
             model: ["theme", "warning", "urgent", "custom"]
             Button {
-              radius: view.glass ? height / 2 : Style.cornerRadius
               fontFamily: view.uiFont
               required property string modelData
               focusable: true
@@ -446,7 +421,7 @@ Item {
           Rectangle {
             width: Style.space(150)
             height: Style.space(34)
-            radius: view.glass ? Style.space(11) : Style.space(8)
+            radius: Style.space(8)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: customAccentInput.activeFocus ? view.accentColor : view.panelBorder
@@ -500,7 +475,6 @@ Item {
             }
           }
           Button {
-            radius: view.glass ? height / 2 : Style.cornerRadius
             fontFamily: view.uiFont
             focusable: true
             bordered: true
@@ -552,7 +526,6 @@ Item {
         Row {
           spacing: Style.space(8)
           Button {
-            radius: view.glass ? height / 2 : Style.cornerRadius
             fontFamily: view.uiFont
             focusable: true
             bordered: true
@@ -564,7 +537,6 @@ Item {
             onClicked: view.setAppearanceValue("eqVisualizer", view.appearance.eqVisualizer === false)
           }
           Button {
-            radius: view.glass ? height / 2 : Style.cornerRadius
             fontFamily: view.uiFont
             focusable: true
             bordered: true
@@ -601,7 +573,6 @@ Item {
         Row {
           spacing: Style.space(8)
           Button {
-            radius: view.glass ? height / 2 : Style.cornerRadius
             fontFamily: view.uiFont
             focusable: true
             bordered: true
@@ -613,7 +584,6 @@ Item {
             onClicked: view.setAutoStartAudio(!view.settings.autoStartAudio)
           }
           Button {
-            radius: view.glass ? height / 2 : Style.cornerRadius
             fontFamily: view.uiFont
             focusable: true
             bordered: true
@@ -630,7 +600,7 @@ Item {
       Rectangle {
         width: parent.width
         height: appSection.height + Style.space(32)
-        radius: view.glass ? Style.space(20) : Style.cornerRadius
+        radius: Style.cornerRadius
         color: view.panelFill
         border.width: Math.max(1, Style.space(1))
         border.color: view.panelBorder
@@ -667,7 +637,7 @@ Item {
             Rectangle {
               width: Math.max(Style.space(180), parent.width - addAppButton.width - Style.space(8))
               height: Style.space(38)
-              radius: view.glass ? Style.space(20) : Style.cornerRadius
+              radius: Style.cornerRadius
               color: view.panelFill
               border.width: Math.max(1, Style.space(1))
               border.color: appInput.activeFocus ? view.accentColor : view.panelBorder
@@ -709,7 +679,6 @@ Item {
               }
             }
             Button {
-              radius: view.glass ? height / 2 : Style.cornerRadius
               fontFamily: view.uiFont
               id: addAppButton
               focusable: true
@@ -827,7 +796,7 @@ Item {
       Rectangle {
         width: parent.width
         height: sitesSection.height + Style.space(32)
-        radius: view.glass ? Style.space(20) : Style.cornerRadius
+        radius: Style.cornerRadius
         color: view.panelFill
         border.width: Math.max(1, Style.space(1))
         border.color: view.panelBorder
@@ -852,7 +821,6 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
             }
             Button {
-              radius: view.glass ? height / 2 : Style.cornerRadius
               fontFamily: view.uiFont
               focusable: true
               bordered: true
@@ -864,7 +832,6 @@ Item {
               onClicked: view.setSiteBlock(!view.settings.siteBlock)
             }
             Button {
-              radius: view.glass ? height / 2 : Style.cornerRadius
               fontFamily: view.uiFont
               focusable: true
               bordered: true
@@ -921,7 +888,7 @@ Item {
             Rectangle {
               width: Math.max(Style.space(180), parent.width - addDomainButton.width - Style.space(8))
               height: Style.space(38)
-              radius: view.glass ? Style.space(20) : Style.cornerRadius
+              radius: Style.cornerRadius
               color: view.panelFill
               border.width: Math.max(1, Style.space(1))
               border.color: domainInput.activeFocus ? view.accentColor : view.panelBorder
@@ -964,7 +931,6 @@ Item {
               }
             }
             Button {
-              radius: view.glass ? height / 2 : Style.cornerRadius
               fontFamily: view.uiFont
               id: addDomainButton
               focusable: true

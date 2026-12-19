@@ -125,7 +125,7 @@ Item {
     Rectangle {
       width: parent.width
       height: Style.space(44)
-      radius: view.glass ? Style.space(20) : Style.cornerRadius
+      radius: Style.cornerRadius
       color: view.panelFill
       border.width: Math.max(1, Style.space(1))
       border.color: view.panelBorder
@@ -172,7 +172,6 @@ Item {
       }
 
       Button {
-        radius: view.glass ? height / 2 : Style.cornerRadius
         fontFamily: view.uiFont
         id: addHabitButton
         anchors.right: parent.right
@@ -231,7 +230,7 @@ Item {
 
             width: habitColumn.width
             height: Style.space(88)
-            radius: view.glass ? Style.space(20) : Style.cornerRadius
+            radius: Style.cornerRadius
             color: selected || editing
               ? Qt.rgba(view.accentColor.r, view.accentColor.g, view.accentColor.b, 0.07)
               : view.panelFill
@@ -322,7 +321,6 @@ Item {
                   spacing: Style.space(4)
 
                   Button {
-                    radius: view.glass ? height / 2 : Style.cornerRadius
                     fontFamily: view.uiFont
                     focusable: false
                     bordered: false
@@ -333,7 +331,6 @@ Item {
                     onClicked: view.cancelEdit()
                   }
                   Button {
-                    radius: view.glass ? height / 2 : Style.cornerRadius
                     fontFamily: view.uiFont
                     focusable: false
                     bordered: true
@@ -353,7 +350,6 @@ Item {
                   spacing: Style.space(4)
 
                   Button {
-                    radius: view.glass ? height / 2 : Style.cornerRadius
                     fontFamily: view.uiFont
                     focusable: false
                     bordered: true
@@ -368,7 +364,6 @@ Item {
                     }
                   }
                   Button {
-                    radius: view.glass ? height / 2 : Style.cornerRadius
                     fontFamily: view.uiFont
                     focusable: false
                     bordered: false
@@ -382,7 +377,6 @@ Item {
                     }
                   }
                   Button {
-                    radius: view.glass ? height / 2 : Style.cornerRadius
                     fontFamily: view.uiFont
                     focusable: false
                     bordered: false

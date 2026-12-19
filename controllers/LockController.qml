@@ -708,7 +708,7 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           width: shieldWin.panelWidth
           height: shieldWin.panelHeight
-          radius: root.glass ? Style.space(22) : Style.space(14)
+          radius: Style.space(14)
           color: root.panelFill
           border.width: Math.max(1, Style.space(1))
           border.color: root.focusArea === "tasks" ? root.accentColor : root.panelBorder
@@ -788,7 +788,7 @@ Item {
 
                   width: taskColumn.width
                   height: shieldWin.taskRowHeight
-                  radius: root.glass ? Style.space(10) : Style.space(6)
+                  radius: Style.space(6)
                   color: selected
                     ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.13)
                     : (isCurrent ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.06) : "transparent")
@@ -890,7 +890,6 @@ Item {
                   }
 
                   Button {
-                    radius: root.glass ? height / 2 : Style.cornerRadius
                     fontFamily: root.uiFont
                     id: taskEditButton
                     anchors.right: parent.right
@@ -935,7 +934,7 @@ Item {
             Rectangle {
               width: parent.width - taskSaveButton.width - taskCancelButton.width - Style.space(8)
               height: parent.height
-              radius: root.glass ? Style.space(12) : Style.space(7)
+              radius: Style.space(7)
               color: root.panelFill
               border.width: Math.max(1, Style.space(1))
               border.color: taskEditInput.activeFocus ? root.accentColor : root.panelBorder
@@ -984,7 +983,6 @@ Item {
               }
             }
             Button {
-              radius: root.glass ? height / 2 : Style.cornerRadius
               fontFamily: root.uiFont
               id: taskSaveButton
               focusable: false
@@ -999,7 +997,6 @@ Item {
               }
             }
             Button {
-              radius: root.glass ? height / 2 : Style.cornerRadius
               fontFamily: root.uiFont
               id: taskCancelButton
               focusable: false
@@ -1029,7 +1026,7 @@ Item {
             Rectangle {
               width: parent.width - taskAddButton.width - Style.space(4)
               height: parent.height
-              radius: root.glass ? Style.space(12) : Style.space(7)
+              radius: Style.space(7)
               color: root.panelFill
               border.width: Math.max(1, Style.space(1))
               border.color: taskAddInput.activeFocus ? root.accentColor : root.panelBorder
@@ -1093,7 +1090,6 @@ Item {
               }
             }
             Button {
-              radius: root.glass ? height / 2 : Style.cornerRadius
               fontFamily: root.uiFont
               id: taskAddButton
               focusable: false
@@ -1122,7 +1118,7 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           width: shieldWin.panelWidth
           height: shieldWin.panelHeight
-          radius: root.glass ? Style.space(22) : Style.space(14)
+          radius: Style.space(14)
           color: root.panelFill
           border.width: Math.max(1, Style.space(1))
           border.color: root.focusArea === "ambient" ? root.accentColor : root.panelBorder
@@ -1285,7 +1281,6 @@ Item {
             spacing: Style.space(5)
 
             Button {
-              radius: root.glass ? height / 2 : Style.cornerRadius
               fontFamily: root.uiFont
               id: masterMuteButton
               focusable: false
@@ -1318,7 +1313,6 @@ Item {
             Item { width: Style.space(1); height: 1 }
 
             Button {
-              radius: root.glass ? height / 2 : Style.cornerRadius
               fontFamily: root.uiFont
               focusable: false
               bordered: true
@@ -1333,7 +1327,6 @@ Item {
               }
             }
             Button {
-              radius: root.glass ? height / 2 : Style.cornerRadius
               fontFamily: root.uiFont
               focusable: false
               bordered: true
@@ -1415,7 +1408,7 @@ Item {
             id: currentTaskCard
             width: parent.width
             height: taskHeading.height + currentTaskText.height + taskDropHint.height + Style.space(22)
-            radius: root.glass ? Style.space(16) : Style.space(10)
+            radius: Style.space(10)
             color: shieldWin.dragOverCurrent
               ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
               : root.panelFill
@@ -1536,7 +1529,7 @@ Item {
           width: Math.min(Style.space(280),
             Math.max(Style.space(120), taskDragGhostLabel.implicitWidth + Style.space(26)))
           height: Style.space(32)
-          radius: height / 2
+          radius: Style.cornerRadius
           x: root.taskDragX - width / 2
           y: root.taskDragY - height / 2
           color: root.glass

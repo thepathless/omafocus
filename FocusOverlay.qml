@@ -110,7 +110,7 @@ Item {
       anchors.centerIn: parent
       width: root.fullscreen ? parent.width : Math.min(parent.width - Style.space(120), Style.space(1120))
       height: root.fullscreen ? parent.height : Math.min(parent.height - Style.space(110), Style.space(760))
-      radius: root.fullscreen ? 0 : (root.glass ? Style.space(28) : Style.space(18))
+      radius: root.fullscreen ? 0 : Style.space(18)
       color: root.glass
         ? root.glassCard
         : Qt.rgba(Commons.Color.background.r, Commons.Color.background.g, Commons.Color.background.b, root.surfaceAlpha)
@@ -277,7 +277,7 @@ Item {
           id: navRow
           anchors.horizontalCenter: parent.horizontalCenter
           anchors.verticalCenter: parent.verticalCenter
-          spacing: root.glass ? Style.space(5) : Style.space(2)
+          spacing: Style.space(2)
 
           Repeater {
             model: root.navItems
@@ -287,14 +287,6 @@ Item {
               width: navLabel.implicitWidth + Style.space(18)
               height: Style.space(32)
 
-              Rectangle {
-                anchors.fill: parent
-                radius: height / 2
-                color: active ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16) : "transparent"
-                border.width: active ? Math.max(1, Style.space(1)) : 0
-                border.color: active ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.34) : "transparent"
-                visible: root.glass
-              }
               Text {
                 id: navLabel
                 anchors.centerIn: parent
@@ -312,7 +304,7 @@ Item {
                 height: Math.max(1, Style.space(2))
                 radius: height / 2
                 color: root.accentColor
-                visible: active && !root.glass
+                visible: active
               }
               MouseArea {
                 anchors.fill: parent
@@ -340,7 +332,6 @@ Item {
           Button {
             focusable: false
             bordered: true
-            radius: root.glass ? height / 2 : Style.cornerRadius
             fontFamily: root.uiFont
             text: root.fullscreen ? root.strings.t("action.exitFullscreen") : root.strings.t("action.fullscreen")
             fontSize: Style.font.caption
@@ -351,7 +342,6 @@ Item {
           Button {
             focusable: false
             bordered: true
-            radius: root.glass ? height / 2 : Style.cornerRadius
             fontFamily: root.uiFont
             text: root.strings.t("action.hide")
             fontSize: Style.font.caption

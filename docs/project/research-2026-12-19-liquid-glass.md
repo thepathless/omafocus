@@ -94,3 +94,25 @@ The shipped implementation is truly transparent:
   light sampling; a full macOS desktop restyle (menu bar, dock, icons, dynamic
   wallpapers, hyprglass) remains the separate Omaglass project, intentionally
   not bundled into OmaFocus.
+
+
+## Correction after live user feedback (0.4.1)
+
+The first 0.4.0 deployment enabled the global `decoration.blur.variant =
+"acrylic"` setting and rounded/capsule shapes plus macOS blue palette. On the
+live desktop that also turned the Omarchy bar and dock into a macOS-style
+acrylic look, over-rounded the OmaFocus panels/buttons, and replaced the user's
+Omarchy coral accent with system blue. Those were unrequested side effects.
+
+0.4.1 fixes them:
+- Live Hyprland config was restored from backup and now carries only the two
+  OmaFocus namespace layer rules (`blur = true, ignore_alpha = 0.08`);
+  `decoration.blur.variant` is back to Omarchy's default (`0`/`kawase`), so
+  the bar/dock/menus look normal while OmaFocus still gets real desktop blur.
+- `Theme.js` now holds neutral glass fills only; Service accent, warning,
+  urgent, selection and control colors all use the active Omarchy theme
+  roles again. `GlassSheen` uses `Service.accentColor` for its rim highlights.
+- All Liquid Glass radius/pill/nav-pill overrides were removed; the card,
+  panels, inputs and buttons keep the original Omarchy/OmaFocus geometry and
+  corners, and the active nav item is the original underline again.
+- Preview refreshed with the coral Omarchy accent and original corners.

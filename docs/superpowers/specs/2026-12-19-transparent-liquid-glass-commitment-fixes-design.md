@@ -57,3 +57,13 @@ bounded helper, calm single-day editor with timeline/calendar, mood/tags, Hex
 dictation through `hex dictation start` / `stop --print`, optional local
 exam-metric insights, and an explicit opt-in OpenCode bridge. Not implemented
 until the user chooses storage/fields/privacy/AI behavior.
+
+## Addendum (0.4.1, after user feedback)
+
+- Do not change global Hyprland blur variant; keep only the two OmaFocus layer
+  rules so the Omarchy bar/dock/menus keep their normal look. Liquid Glass
+  uses Omarchy's existing blur for OmaFocus layers.
+- Do not alter corners, radii or control geometry; preserve original card,
+  panel, input, button and nav shapes.
+- Keep accent/warning/urgent/selection colors on the active Omarchy theme;
+  only the neutral glass material/typography changes.

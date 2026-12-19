@@ -180,7 +180,7 @@ test('windowed shell, editable tasks/habits and editable settings are present', 
   for (const token of ['renameHabit', 'editingId', 'handleKey', 'WheelScroll', 'Qt.Key_E', 'Qt.Key_N', 'Qt.callLater']) assert.ok(habits.includes(token), `HabitsView missing ${token}`)
   assert.ok(!habits.includes('Qt.Key_Backspace'), 'HabitsView must not delete with Backspace')
   const settings = qmlByName['views/SettingsView.qml']
-  for (const token of ['NumberField', 'setDayResetMin', 'setGoalHours', 'settings.dayReset', 'settings.appearance', 'ValueSlider', 'setAccent', 'applyCustomAccent', 'WheelScroll', 'handleKey', 'field.activeFocusOnTab: true', 'onActiveFocusChanged: if (activeFocus) selectAll()', 'accentDirty', 'domainError', 'ensureFocusVisible', 'settings.theme.liquidGlass', 'setAppearanceValue("theme"', 'target: goalHoursField.field.background']) {
+  for (const token of ['NumberField', 'setDayResetMin', 'setGoalHours', 'settings.dayReset', 'settings.appearance', 'ValueSlider', 'setAccent', 'applyCustomAccent', 'WheelScroll', 'handleKey', 'field.activeFocusOnTab: true', 'onActiveFocusChanged: if (activeFocus) selectAll()', 'accentDirty', 'domainError', 'ensureFocusVisible', 'settings.theme.liquidGlass', 'setAppearanceValue("theme"']) {
     assert.ok(settings.includes(token), `SettingsView missing ${token}`)
   }
   assert.ok(!settings.includes('focusable: false'), 'Settings controls must be Tab-focusable for mouse-free use')
@@ -204,30 +204,39 @@ test('windowed shell, editable tasks/habits and editable settings are present', 
   }
 })
 
-test('Liquid Glass theme is wired through Service, overlay, lock and Settings', () => {
+test('Liquid Glass theme keeps Omarchy accents and original corner geometry', () => {
   const themeSrc = readRepoFile('Theme.js')
-  for (const token of ['LIQUID_DARK', 'LIQUID_LIGHT', '#0a84ff', '#007aff', 'Liberation Sans']) {
+  for (const token of ['LIQUID_DARK', 'LIQUID_LIGHT', 'Liberation Sans', 'foreground', 'panelAlpha']) {
     assert.ok(themeSrc.includes(token), `Theme.js missing ${token}`)
   }
+  for (const forbidden of ['#0a84ff', '#007aff', 'accent:', 'blue:', 'red:', 'yellow:']) {
+    assert.ok(!themeSrc.includes(forbidden), `Theme.js must not hardcode theme colors (${forbidden})`)
+  }
   const service = qmlByName['Service.qml']
-  for (const token of ['Theme.palette("liquid-glass"', 'readonly property bool liquidGlass', 'function glassColor(', 'glassCardAlpha', 'glassCardColor', 'glassRim', 'uiFontFamily', 'selectionTextColor']) {
-    assert.ok(service.includes(token), `Service missing Liquid Glass token ${token}`)
+  for (const token of ['Theme.palette("liquid-glass"', 'readonly property bool liquidGlass', 'function glassColor(', 'glassCardAlpha', 'glassCardColor', 'glassRim', 'uiFontFamily', 'selectionTextColor', 'return Commons.Color.accent', 'return Commons.Color.urgent', 'return Commons.Color.warning']) {
+    assert.ok(service.includes(token), `Service missing Liquid Glass/Omarchy token ${token}`)
+  }
+  for (const forbidden of ['glassBlue', 'glassIndigo', 'glassPurple', 'glassCyan', 'glassPink', 'glassColor("accent")', 'glassColor("blue")']) {
+    assert.ok(!service.includes(forbidden), `Service must use active Omarchy colors, not ${forbidden}`)
   }
   const backdrop = qmlByName['components/GlassSheen.qml']
-  for (const token of ['property var service: null', 'service.liquidGlass', 'requestPaint', 'Style.space', 'onActiveChanged']) {
+  for (const token of ['property var service: null', 'service.liquidGlass', 'requestPaint', 'Style.space', 'onActiveChanged', 'root.service.accentColor']) {
     assert.ok(backdrop.includes(token), `GlassSheen missing ${token}`)
   }
   const overlay = qmlByName['FocusOverlay.qml']
-  for (const token of ['GlassSheen', 'glassCard', 'glassRim', 'root.glass ? Style.space(28)', 'font.family: root.uiFont', 'font.family: Style.font.family', 'Qt.rgba(0, 0, 0, root.fullscreen ? 0 : 0.06)']) {
+  for (const token of ['GlassSheen', 'glassCard', 'glassRim', 'radius: root.fullscreen ? 0 : Style.space(18)', 'font.family: root.uiFont', 'font.family: Style.font.family', 'Qt.rgba(0, 0, 0, root.fullscreen ? 0 : 0.06)', 'spacing: Style.space(2)', 'visible: active']) {
     assert.ok(overlay.includes(token), `FocusOverlay missing Liquid Glass token ${token}`)
   }
   const lock = qmlByName['controllers/LockController.qml']
-  for (const token of ['GlassSheen', 'glassShieldColor', 'ExclusionMode.Ignore', 'root.glass ? Style.space(22)', 'root.glass ? Style.space(16)', 'root.glass ? Style.space(12)', 'root.glass ? height / 2 : Style.cornerRadius', 'font.family: root.uiFont']) {
+  for (const token of ['GlassSheen', 'glassShieldColor', 'ExclusionMode.Ignore', 'radius: Style.space(14)', 'radius: Style.space(7)', 'font.family: root.uiFont']) {
     assert.ok(lock.includes(token), `LockController missing Liquid Glass token ${token}`)
   }
   const settings = qmlByName['views/SettingsView.qml']
-  for (const token of ['settings.theme.liquidGlass', 'setAppearanceValue("theme", modelData.id)', 'view.glass ? Style.space(20)', 'font.family: view.uiFont', 'foreground: view.foreground', 'fontFamily: view.uiFont']) {
+  for (const token of ['settings.theme.liquidGlass', 'setAppearanceValue("theme", modelData.id)', 'radius: Style.cornerRadius', 'font.family: view.uiFont', 'foreground: view.foreground', 'fontFamily: view.uiFont']) {
     assert.ok(settings.includes(token), `SettingsView missing Liquid Glass token ${token}`)
+  }
+  for (const source of Object.values(qmlByName)) {
+    assert.ok(!/glass\s*\?\s*height\s*\/\s*2|glass\s*\?\s*Style\.space\((1[0-9]|2[0-9])\)/.test(source), 'Liquid Glass must not alter corner radii/geometry')
   }
 })
 

@@ -17,21 +17,13 @@ Item {
     visible: root.active
     opacity: root.active ? Math.max(0.35, Math.min(1.25, root.strength)) : 0
     property bool light: root.service ? root.service.lightMode === true : false
-    property color blue: root.service ? root.service.glassBlue : "transparent"
-    property color indigo: root.service ? root.service.glassIndigo : "transparent"
-    property color purple: root.service ? root.service.glassPurple : "transparent"
-    property color cyan: root.service ? root.service.glassCyan : "transparent"
-    property color pink: root.service ? root.service.glassPink : "transparent"
+    property color tint: root.service && root.service.accentColor ? root.service.accentColor : "transparent"
     property color rim: root.service ? root.service.glassRim : "transparent"
     property bool active: root.active
 
     onActiveChanged: requestPaint()
     onLightChanged: requestPaint()
-    onBlueChanged: requestPaint()
-    onIndigoChanged: requestPaint()
-    onPurpleChanged: requestPaint()
-    onCyanChanged: requestPaint()
-    onPinkChanged: requestPaint()
+    onTintChanged: requestPaint()
     onRimChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
@@ -77,15 +69,15 @@ Item {
       ctx.fillStyle = depth
       ctx.fillRect(0, 0, width, height)
 
-      // Thin iridescent lens edges (chromatic dispersion at the glass rim).
+      // Thin accent-tinted rim edges using the active Omarchy accent color.
       var edge = Math.max(1, Math.min(2, Style.space(1.5)))
       ctx.save()
       ctx.lineCap = "round"
       var defs = [
-        [0.00, 0.12, blue, 0.30],
-        [0.02, 0.42, cyan, 0.24],
-        [0.10, 0.72, purple, 0.20],
-        [0.14, 0.94, pink, 0.22]
+        [0.00, 0.12, tint, 0.24],
+        [0.02, 0.42, tint, 0.16],
+        [0.10, 0.72, rim, 0.12],
+        [0.14, 0.94, tint, 0.18]
       ]
       for (var i = 0; i < defs.length; i++) {
         ctx.beginPath()

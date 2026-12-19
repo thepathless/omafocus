@@ -298,7 +298,7 @@
   "settings.eqVisualizer": "EQ visualizer during timer / commitment",
   "settings.eqIntensity": "Visualizer intensity",
   "settings.resetAppearance": "Reset appearance",
-  "settings.appearanceHint": "Omarchy follows the active theme by default. Liquid Glass adds a transparent macOS-style glass theme (enable Hyprland layer blur for real desktop blur/refraction; see README) with system blue, glass rims and capsules. Changes apply live and are stored locally.",
+  "settings.appearanceHint": "Omarchy follows the active theme by default. Liquid Glass adds a transparent glass material with real desktop blur where Hyprland layer rules are set (see README), while keeping your Omarchy accent colors and existing corners. Changes apply live and are stored locally.",
   "settings.accentInvalid": "Use a 3 or 6 digit hex color.",
   "timer.rollover": "Day resets at %1",
   "timer.resetDone": "Pomodoro reset to %1",

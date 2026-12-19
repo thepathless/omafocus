@@ -145,7 +145,7 @@ Item {
     Rectangle {
       width: parent.width
       height: Style.space(44)
-      radius: view.glass ? Style.space(20) : Style.cornerRadius
+      radius: Style.cornerRadius
       color: view.panelFill
       border.width: Math.max(1, Style.space(1))
       border.color: view.panelBorder
@@ -194,7 +194,6 @@ Item {
       }
 
       Button {
-        radius: view.glass ? height / 2 : Style.cornerRadius
         fontFamily: view.uiFont
         id: addButton
         anchors.right: parent.right
@@ -225,7 +224,6 @@ Item {
         width: Math.min(implicitWidth, parent.width - clearParentButton.width - Style.space(8))
       }
       Button {
-        radius: view.glass ? height / 2 : Style.cornerRadius
         fontFamily: view.uiFont
         id: clearParentButton
         visible: view.parentId.length > 0
@@ -283,7 +281,7 @@ Item {
             readonly property bool selected: view.selectedIndex === index
             width: taskColumn.width
             height: Style.space(40)
-            radius: view.glass ? Style.space(11) : Style.space(7)
+            radius: Style.space(7)
             color: selectedParent
               ? Qt.rgba(view.accentColor.r, view.accentColor.g, view.accentColor.b, 0.12)
               : (selected || editing ? Qt.rgba(view.accentColor.r, view.accentColor.g, view.accentColor.b, 0.075) : (editing ? view.panelFill : "transparent"))
@@ -307,7 +305,6 @@ Item {
               spacing: Style.space(6)
 
               Button {
-                radius: view.glass ? height / 2 : Style.cornerRadius
                 fontFamily: view.uiFont
                 visible: taskRow.modelData.childCount > 0
                 focusable: false
@@ -327,7 +324,6 @@ Item {
                 height: Style.space(1)
               }
               Button {
-                radius: view.glass ? height / 2 : Style.cornerRadius
                 fontFamily: view.uiFont
                 focusable: false
                 bordered: true
@@ -351,7 +347,6 @@ Item {
               spacing: Style.space(4)
 
               Button {
-                radius: view.glass ? height / 2 : Style.cornerRadius
                 fontFamily: view.uiFont
                 focusable: false
                 bordered: false
@@ -362,7 +357,6 @@ Item {
                 onClicked: view.cancelEdit()
               }
               Button {
-                radius: view.glass ? height / 2 : Style.cornerRadius
                 fontFamily: view.uiFont
                 focusable: false
                 bordered: true
@@ -383,7 +377,6 @@ Item {
               spacing: Style.space(2)
 
               Button {
-                radius: view.glass ? height / 2 : Style.cornerRadius
                 fontFamily: view.uiFont
                 focusable: false
                 bordered: false
@@ -397,7 +390,6 @@ Item {
                 }
               }
               Button {
-                radius: view.glass ? height / 2 : Style.cornerRadius
                 fontFamily: view.uiFont
                 focusable: false
                 bordered: false
@@ -411,7 +403,6 @@ Item {
                 }
               }
               Button {
-                radius: view.glass ? height / 2 : Style.cornerRadius
                 fontFamily: view.uiFont
                 focusable: false
                 bordered: false

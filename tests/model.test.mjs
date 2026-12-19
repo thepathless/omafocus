@@ -564,21 +564,23 @@ test('appearance defaults, hex validation and live setters', () => {
   assert.equal(s.settings.appearance.eqVisualizer, true)
 })
 
-test('Theme.js provides bounded Liquid Glass dark/light palettes', () => {
+test('Theme.js provides neutral Liquid Glass dark/light palettes without accent colors', () => {
   assert.equal(Theme.isLiquid('liquid-glass'), true)
   assert.equal(Theme.isLiquid('omarchy'), false)
   assert.equal(Theme.palette('omarchy', false), null)
   const dark = Theme.palette('liquid-glass', false)
   const light = Theme.palette('liquid-glass', true)
-  assert.equal(dark.accent, '#0a84ff')
-  assert.equal(light.accent, '#007aff')
   assert.equal(dark.foreground, '#f5f5f7')
   assert.equal(light.foreground, '#1d1d1f')
   assert.equal(dark.mode, 'dark')
   assert.equal(light.mode, 'light')
-  for (const key of ['accent', 'foreground', 'background', 'base', 'panel', 'panelBorder', 'rim', 'red', 'yellow', 'blue', 'indigo', 'purple', 'cyan', 'pink']) {
+  for (const key of ['foreground', 'background', 'base', 'panel', 'panelBorder', 'rim']) {
     assert.match(dark[key], /^#[0-9a-f]{6}$/, `dark palette ${key}`)
     assert.match(light[key], /^#[0-9a-f]{6}$/, `light palette ${key}`)
+  }
+  for (const key of ['accent', 'red', 'yellow', 'blue', 'indigo', 'purple', 'cyan', 'pink']) {
+    assert.equal(dark[key], undefined, `dark palette must not override Omarchy ${key}`)
+    assert.equal(light[key], undefined, `light palette must not override Omarchy ${key}`)
   }
   assert.equal(Theme.fontFamily('liquid-glass'), 'Liberation Sans')
   assert.equal(Theme.fontFamily('omarchy'), '')

@@ -259,7 +259,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: view.glass ? Style.space(18) : Style.space(14)
+            radius: Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -300,7 +300,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: view.glass ? Style.space(18) : Style.space(14)
+            radius: Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -355,7 +355,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: view.glass ? Style.space(18) : Style.space(14)
+            radius: Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -407,7 +407,7 @@ Item {
             id: daySessionsPanel
             width: parent.width * 0.58
             height: parent.height
-            radius: view.glass ? Style.space(18) : Style.space(14)
+            radius: Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -524,7 +524,7 @@ Item {
           Rectangle {
             width: parent.width - daySessionsPanel.width - Style.space(16)
             height: parent.height
-            radius: view.glass ? Style.space(18) : Style.space(14)
+            radius: Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -609,7 +609,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: view.glass ? Style.space(18) : Style.space(14)
+            radius: Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -640,7 +640,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: view.glass ? Style.space(18) : Style.space(14)
+            radius: Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -671,7 +671,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: view.glass ? Style.space(18) : Style.space(14)
+            radius: Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -704,7 +704,7 @@ Item {
         Rectangle {
           width: parent.width
           height: parent.height - weekCards.height - Style.space(16)
-          radius: view.glass ? Style.space(18) : Style.space(14)
+          radius: Style.space(14)
           color: view.panelFill
           border.width: Math.max(1, Style.space(1))
           border.color: view.panelBorder
@@ -786,7 +786,6 @@ Item {
             spacing: Style.space(12)
 
             Button {
-              radius: view.glass ? height / 2 : Style.cornerRadius
               fontFamily: view.uiFont
               focusable: false
               bordered: true
@@ -806,7 +805,6 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
             }
             Button {
-              radius: view.glass ? height / 2 : Style.cornerRadius
               fontFamily: view.uiFont
               focusable: false
               bordered: true
@@ -838,7 +836,7 @@ Item {
             id: calendarPanel
             width: parent.width - monthRight.width - Style.space(16)
             height: parent.height
-            radius: view.glass ? Style.space(18) : Style.space(14)
+            radius: Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -936,7 +934,7 @@ Item {
                 id: summaryPanel
                 width: parent.width
                 height: summaryCol.implicitHeight + Style.space(40)
-                radius: view.glass ? Style.space(18) : Style.space(14)
+                radius: Style.space(14)
                 color: view.panelFill
                 border.width: Math.max(1, Style.space(1))
                 border.color: view.panelBorder
@@ -1057,7 +1055,7 @@ Item {
               Rectangle {
                 width: parent.width
                 height: Math.max(Style.space(120), monthRight.height - summaryPanel.height - Style.space(16))
-                radius: view.glass ? Style.space(18) : Style.space(14)
+                radius: Style.space(14)
                 color: view.panelFill
                 border.width: Math.max(1, Style.space(1))
                 border.color: view.panelBorder
@@ -1158,7 +1156,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: view.glass ? Style.space(18) : Style.space(14)
+            radius: Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -1189,7 +1187,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: view.glass ? Style.space(18) : Style.space(14)
+            radius: Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder
@@ -1220,7 +1218,7 @@ Item {
           Rectangle {
             width: (parent.width - Style.space(28)) / 3
             height: parent.height
-            radius: view.glass ? Style.space(18) : Style.space(14)
+            radius: Style.space(14)
             color: view.panelFill
             border.width: Math.max(1, Style.space(1))
             border.color: view.panelBorder

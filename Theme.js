@@ -1,13 +1,13 @@
 .pragma library
 
-// Presentation palette for the built-in Liquid Glass appearance. The default
-// "omarchy" appearance still derives every color from the active theme; these
-// values are only used when the user explicitly selects Liquid Glass.
-// Dark/light values follow macOS system colors and the Omaglass palette.
+// Neutral presentation palette for the built-in Liquid Glass appearance.
+// The default "omarchy" appearance derives every color from the active theme;
+// these neutral glass fills are only used when Liquid Glass is selected.
+// Accents, warnings, urgent states and text all stay on the active Omarchy
+// theme roles (see Service.accentColor), so only the glass material changes.
 
 var LIQUID_DARK = {
   mode: "dark",
-  accent: "#0a84ff",
   foreground: "#f5f5f7",
   background: "#1c1c1e",
   base: "#0b1024",
@@ -18,19 +18,11 @@ var LIQUID_DARK = {
   rim: "#ffffff",
   rimAlpha: 0.48,
   faintAlpha: 0.16,
-  dimAlpha: 0.66,
-  red: "#ff453a",
-  yellow: "#ffd60a",
-  blue: "#0a84ff",
-  indigo: "#5e5ce6",
-  purple: "#bf5af2",
-  cyan: "#64d2ff",
-  pink: "#ff375f"
+  dimAlpha: 0.66
 }
 
 var LIQUID_LIGHT = {
   mode: "light",
-  accent: "#007aff",
   foreground: "#1d1d1f",
   background: "#f5f5f7",
   base: "#e8f0ff",
@@ -41,14 +33,7 @@ var LIQUID_LIGHT = {
   rim: "#ffffff",
   rimAlpha: 0.92,
   faintAlpha: 0.13,
-  dimAlpha: 0.62,
-  red: "#d70015",
-  yellow: "#9a5b00",
-  blue: "#007aff",
-  indigo: "#5856d6",
-  purple: "#af52de",
-  cyan: "#32ade6",
-  pink: "#ff2d55"
+  dimAlpha: 0.62
 }
 
 function isLiquid(name) {

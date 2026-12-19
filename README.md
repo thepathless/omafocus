@@ -75,17 +75,17 @@ every timer/blocking feature keep working without it).
   background glow, surface opacity, visualizer intensity, an **EQ visualizer
   during timer / commitment** toggle (on by default; respects reduced motion,
   stops when idle/hidden, low frame rate) and **Reset appearance**.
-- **Liquid Glass theme** - an optional in-plugin macOS Tahoe-style appearance:
-  genuinely transparent low-alpha glass surfaces that show the live desktop
-  (wallpaper and windows) beneath, blurred/refracted by Hyprland's layer blur
-  (`acrylic` variant recommended below), with transparent specular sheen,
-  iridescent lens edges, bright rims, capsule buttons, macOS system blue accent
-  (`#0A84FF` dark / `#007AFF` light), Apple system red/yellow semantics, and
-  Liberation Sans typography (the installed SF-like sans fallback; icon glyphs
-  keep the Nerd Font). It never paints a fake wallpaper: the real content under
-  the window is what you see through the glass. It follows the active
-  light/dark theme, works in every view and the commitment console, and
-  respects reduced motion. No new packages, fonts, or network access.
+- **Liquid Glass theme** - an optional in-plugin glass material (not a macOS
+  restyle): genuinely transparent low-alpha glass surfaces that show the live
+  desktop (wallpaper and windows) beneath, blurred by Hyprland's layer blur for
+  OmaFocus's own surfaces, with transparent specular sheen, subtle theme-tinted
+  rim highlights and Liberation Sans typography (the installed sans fallback;
+  icon glyphs keep the Nerd Font). Accent, warning, urgent, selection and
+  control colors all stay on the active Omarchy theme; corners, radii and
+  layout geometry are unchanged from the default appearance. It follows the
+  active light/dark background, works in every view and the commitment
+  console, and respects reduced motion. No new packages, fonts, or network
+  access.
 - **Editable tasks and habits** - tasks and habits can be renamed inline with
   Edit / Save / Cancel (Enter saves, Esc cancels) as well as added, completed
   and deleted. Tasks stay nested; `S` on a selected task starts a new subtask
@@ -118,7 +118,7 @@ every timer/blocking feature keep working without it).
 - **Break screen** - optional full-screen break overlay on every monitor; plain
   `Esc` dismisses it, plain `Space` starts/pauses the break.
 - **Theme-native and private** - default colors come from Omarchy theme roles
-  (Liquid Glass is an explicit opt-in palette); every text element is plain
+  (Liquid Glass only changes the neutral glass material; accents stay on Omarchy theme roles); every text element is plain
   text, state is written atomically with `0700`/`0600` permissions and never on
   timer ticks. Legacy unreadable settings files are ignored rather than
   permanently disabling saves.
@@ -158,44 +158,28 @@ Optional keybind in `~/.config/hypr/bindings.lua`:
 o.bind("SUPER + F", "OmaFocus", "omarchy-shell shell toggle thepathless.omafocus '{}'")
 ```
 
-### Liquid Glass: real desktop blur/refraction
+### Liquid Glass: real desktop blur
 
 The Liquid Glass theme is transparent on its own, but Hyprland must be told to
-blur the actual desktop behind OmaFocus's layer-shell surfaces. On Omarchy 4.6
-(Hyprland 0.57+) add these two layer rules to `~/.config/hypr/bindings.lua`
-(exact namespace names; `ignore_alpha = 0.08` blurs only the glass pixels, not
-the transparent margins of the full-screen layer):
+blur the actual desktop behind OmaFocus's layer-shell surfaces. Add these two
+layer rules to `~/.config/hypr/bindings.lua` (exact OmaFocus namespace names;
+`ignore_alpha = 0.08` blurs only the glass pixels, not the transparent margins
+of the full-screen layer):
 
 ```lua
 hl.layer_rule({ match = { namespace = "thepathless-omafocus" }, blur = true, ignore_alpha = 0.08 })
 hl.layer_rule({ match = { namespace = "thepathless-omafocus-shield" }, blur = true, ignore_alpha = 0.08 })
 ```
 
-For macOS-style lensing/refraction instead of plain frosted blur, enable
-Hyprland 0.57's built-in `acrylic` blur variant. Append this to the end of
-`~/.config/hypr/hyprland.lua` (after the Omarchy toggles, so it is not
-overwritten by Glassy defaults) and reload Hyprland:
-
-```lua
-hl.config({
-  decoration = {
-    blur = {
-      enabled = true,
-      variant = "acrylic",
-      acrylic = { clarity = 0.35, refraction = 30, bulb = 64, aberration = 0.03 },
-    },
-  },
-})
-```
-
-`acrylic` is a global Hyprland blur style, so it also affects other blurred
-surfaces (for example the Glassy bar/dock); set `variant = "kawase"` to return
-to plain blur. Both settings are optional for the theme to render—they are
-what make the desktop underneath the glass genuinely blurred and refractive.
-Remove the layer rules or add `blur = false` to turn blur off for OmaFocus. The
-full macOS desktop restyle found in research (menu bar, dock, icons, SF Pro,
-hyprglass lensing) is a separate system-wide project (see
-`docs/project/research-2026-12-19-liquid-glass.md`).
+These use whatever blur Omarchy already has enabled (no global restyle), so
+the bar, dock, menus and other surfaces keep their existing look. Do **not**
+set `decoration.blur.variant = "acrylic"` just for OmaFocus: Hyprland's blur
+variant is global, so it also changes the bar/dock/menus into a macOS-like
+look. If you already tried that, restore `variant = "kawase"` (or remove the
+setting) and reload Hyprland. Remove the layer rules or set `blur = false` to
+turn OmaFocus's own backdrop blur off. The full macOS desktop restyle found in
+research (menu bar, dock, icons, SF Pro, hyprglass lensing) is a separate
+system-wide project (see `docs/project/research-2026-12-19-liquid-glass.md`).
 
 ### Optional: site blocking helper
 

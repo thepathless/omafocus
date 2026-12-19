@@ -18,9 +18,9 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 
 | File | Role |
 | --- | --- |
-| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.4.0. |
+| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.4.1. |
 | `Service.qml` | State owner: loads/migrates/saves via `omafocus-state`, tick/actions, notifications/chime, appearance/stream/delete/audio-failure actions, Liquid Glass palette/token derivation, child controllers. |
-| `Theme.js` | Pure presentation palette: macOS system colors for dark/light Liquid Glass (`#0a84ff` / `#007aff` accents, `#f5f5f7` / `#1d1d1f` foreground, system red/yellow, panel/rim alphas) and `Liberation Sans` UI font choice. No state or I/O. |
+| `Theme.js` | Neutral presentation palette for Liquid Glass (dark/light `#f5f5f7` / `#1d1d1f` foreground, neutral glass base/panel/rim fills and alphas) and `Liberation Sans` UI font choice. No accent/status colors; those stay on Omarchy theme roles. No state or I/O. |
 | `Model.js` | Pure schema v2 model, v1 migration, timer segments, day split credit, stats, year mini-month data, tasks, habits, settings, custom YouTube stream validation, hidden sounds, appearance, plain-text helper. |
 | `controllers/NotifyController.qml` | Queries/sets/restores Omarchy DND via `omarchy-shell notifications isDnd/setDnd` with explicit environment. |
 | `controllers/LockController.qml` | Per-monitor full-screen `PanelWindow` overlay shields (`ExclusionMode.Ignore`), `ShortcutInhibitor`, exclusive keyboard, unmodified hold-Esc 10 s abandon, unmodified Space pause/resume, break screen, commitment console (tasks + ambient panels + centered cava hero + Current Task drop target), task drag state functions (`beginTaskDrag`/`updateTaskDrag`/`finishTaskDrag`), `EqVisualizer`, `GlassSheen`. |
@@ -141,21 +141,26 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   `panelFill`, `panelBorder`, `faintFill`, `placeholderColor`,
   `selectionTextColor`, `glassRim`, `glassBase`, `glassCardAlpha`
   (0.10–0.36 by opacity), `glassShieldAlpha` (0.16–0.44), `glassCardColor`,
-  `glassShieldColor`, and `uiFontFamily` expose derived values. In Liquid Glass
-  the default `theme` accent maps to macOS system blue (`#0a84ff` dark /
-  `#007aff` light); warning/urgent map to system yellow/red; custom accents
-  still win. Surfaces are genuinely transparent (no painted backdrop); real
-  desktop blur/refraction comes from Hyprland `layer_rule` `blur = true` +
+  `glassShieldColor`, and `uiFontFamily` expose derived values. Accent,
+  warning and urgent colors stay on the active Omarchy theme roles in every
+  appearance (including Liquid Glass); `Theme.js` only supplies neutral glass
+  fills/text. Surfaces are genuinely transparent (no painted backdrop); real
+  desktop blur comes from Hyprland `layer_rule` `blur = true` +
   `ignore_alpha = 0.08` for namespaces `thepathless-omafocus` and
-  `thepathless-omafocus-shield`, optionally with Hyprland 0.57's native
-  `decoration.blur.variant = "acrylic"` (clarity 0.35, refraction 30, bulb 64,
-  aberration 0.03). The two exact-namespace layer rules and variant config are
-  documented in README and applied to this machine's Hyprland config with a
-  backup/reload check; the plugin itself makes no config edits. `GlassSheen`
-  adds only transparent specular/iridescent finish. All views and the lock
-  console read the Service tokens; non-icon text uses `uiFontFamily`
-  (`Liberation Sans` for Liquid Glass, `Style.font.family` otherwise) while
-  Nerd Font icon glyphs keep `Style.font.family`. `EqVisualizer` is
+  `thepathless-omafocus-shield` using Omarchy's existing blur settings. The
+  two exact-namespace layer rules are documented in README and applied to
+  this machine's Hyprland config with a backup/reload check; the plugin itself
+  makes no config edits. Hyprland's optional `acrylic` blur variant is global
+  and changes the bar/dock/menus into a macOS look, so it was reverted after
+  user feedback and is not part of the setup. `GlassSheen` adds only
+  transparent specular finish and accent-tinted rim highlights using
+  `Service.accentColor`. Geometry is unchanged from the default appearance:
+  all card/panel/input/button radii, corner shapes, nav underline and spacing
+  remain the original Omarchy/OmaFocus values; no pill overrides or new
+  rounded nav pill. All views and the lock console read the Service tokens;
+  non-icon text uses `uiFontFamily` (`Liberation Sans` for Liquid Glass,
+  `Style.font.family` otherwise) while Nerd Font icon glyphs keep
+  `Style.font.family`. `EqVisualizer` is
   a centered mirrored cava-style bar canvas (24 bands, 48 bars) that reads real
   audio levels from `Service.audioSpectrum` (helper monitor capture, see below),
   smoothly follows them at 33 ms cadence, rests at baseline when silent or
@@ -302,8 +307,9 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   Live config previously had one universal `SUPER+SPACE` omacast bind and zero
   `dont_inhibit` binds; Hyprland skips binds while an inhibitor is active. No
   Hyprland submap; the plugin performs no shared config edits (documented
-  Liquid Glass layer rules / acrylic blur variant are user config, applied to
-  this machine with a backup and `hyprctl reload`/`configerrors` check).
+  Liquid Glass layer rules are user config, applied to this machine with a
+  backup and `hyprctl reload`/`configerrors` check; the global `acrylic`
+  variant was reverted so bar/dock keep their normal Omarchy blur).
 - TTY switching (`Ctrl+Alt+F*`), root, another TTY/SSH and power button are outside
   a Wayland client's control; README states this.
 - Sites: helper installed once to `/usr/local/bin/omafocus-hosts`; plugin

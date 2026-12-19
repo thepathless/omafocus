@@ -273,7 +273,6 @@ Item {
       spacing: Style.space(8)
 
       Button {
-        radius: view.glass ? height / 2 : Style.cornerRadius
         fontFamily: view.uiFont
         focusable: false
         bordered: true
@@ -324,7 +323,6 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
       }
       Button {
-        radius: view.glass ? height / 2 : Style.cornerRadius
         fontFamily: view.uiFont
         focusable: false
         bordered: true
@@ -340,7 +338,6 @@ Item {
         }
       }
       Button {
-        radius: view.glass ? height / 2 : Style.cornerRadius
         fontFamily: view.uiFont
         focusable: false
         bordered: true
@@ -368,7 +365,7 @@ Item {
     Rectangle {
       width: parent.width - addStreamButton.width - (restoreButton.visible ? restoreButton.width + Style.space(8) : 0) - Style.space(8)
       height: parent.height
-      radius: view.glass ? Style.space(17) : Style.space(8)
+      radius: Style.space(8)
       color: view.panelFill
       border.width: Math.max(1, Style.space(1))
       border.color: streamInput.activeFocus ? view.accentColor : view.panelBorder
@@ -415,7 +412,6 @@ Item {
       }
     }
     Button {
-      radius: view.glass ? height / 2 : Style.cornerRadius
       fontFamily: view.uiFont
       id: addStreamButton
       focusable: false
@@ -428,7 +424,6 @@ Item {
       onClicked: view.addStream()
     }
     Button {
-      radius: view.glass ? height / 2 : Style.cornerRadius
       fontFamily: view.uiFont
       id: restoreButton
       visible: view.hiddenSounds.length > 0
@@ -511,7 +506,7 @@ Item {
 
           width: view.cardWidth
           height: view.cardHeight
-          radius: view.glass ? Style.space(20) : Style.space(12)
+          radius: Style.space(12)
           color: active
             ? Qt.rgba(view.accentColor.r, view.accentColor.g, view.accentColor.b, 0.07)
             : view.panelFill

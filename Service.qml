@@ -86,13 +86,13 @@ Item {
   }
   readonly property color accentColor: {
     var a = root.appearance
-    if (a.accent === "warning") return root.liquidGlass ? root.glassColor("yellow") : Commons.Color.warning
-    if (a.accent === "urgent") return root.liquidGlass ? root.glassColor("red") : Commons.Color.urgent
+    if (a.accent === "warning") return Commons.Color.warning
+    if (a.accent === "urgent") return Commons.Color.urgent
     if (a.accent === "custom") return root.colorFromHex(a.customAccent)
-    return root.liquidGlass ? root.glassColor("accent") : Commons.Color.accent
+    return Commons.Color.accent
   }
-  readonly property color urgentColor: root.liquidGlass ? root.glassColor("red") : Commons.Color.urgent
-  readonly property color warningColor: root.liquidGlass ? root.glassColor("yellow") : Commons.Color.warning
+  readonly property color urgentColor: Commons.Color.urgent
+  readonly property color warningColor: Commons.Color.warning
   readonly property color themeForeground: root.liquidGlass ? root.glassColor("foreground") : Commons.Color.foreground
   readonly property color themeBackground: root.liquidGlass ? root.glassColor("background") : Commons.Color.background
   readonly property color dimForeground: root.liquidGlass
@@ -116,11 +116,6 @@ Item {
   readonly property color selectionTextColor: root.liquidGlass ? root.glassColor("panel") : Commons.Color.background
   readonly property color glassRim: root.liquidGlass ? root.glassColor("rim", root.glassPalette.rimAlpha) : root.panelBorder
   readonly property color glassBase: root.liquidGlass ? root.glassColor("base") : Commons.Color.background
-  readonly property color glassBlue: root.glassColor("blue")
-  readonly property color glassIndigo: root.glassColor("indigo")
-  readonly property color glassPurple: root.glassColor("purple")
-  readonly property color glassCyan: root.glassColor("cyan")
-  readonly property color glassPink: root.glassColor("pink")
   readonly property string uiFontFamily: root.liquidGlass ? Theme.fontFamily("liquid-glass") : Style.font.family
   readonly property real glowFactor: Math.max(0, Math.min(1.8, (Number(root.appearance.glow) || 0) / 55))
   readonly property real surfaceAlpha: Math.max(0.55, Math.min(1, (Number(root.appearance.opacity) || 98) / 100))
