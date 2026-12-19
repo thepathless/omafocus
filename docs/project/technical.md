@@ -18,12 +18,12 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 
 | File | Role |
 | --- | --- |
-| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.4.3. |
+| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.4.4. |
 | `Service.qml` | State owner: loads/migrates/saves via `omafocus-state`, tick/actions, notifications/chime, appearance/stream/delete/audio-failure actions, Liquid Glass palette/token derivation, child controllers (including `JournalController`), `journal` accessor and `flushJournal()`. |
 | `Theme.js` | Neutral presentation palette for Liquid Glass (dark/light `#f5f5f7` / `#1d1d1f` foreground, neutral glass base/panel/rim fills and alphas) and `Liberation Sans` UI font choice. No accent/status colors; those stay on Omarchy theme roles. No state or I/O. |
 | `Model.js` | Pure schema v2 model, v1 migration, timer segments, day split credit, stats, year mini-month data, tasks, habits, settings, custom YouTube stream validation, hidden sounds, appearance, plain-text helper. |
 | `controllers/NotifyController.qml` | Queries/sets/restores Omarchy DND via `omarchy-shell notifications isDnd/setDnd` with explicit environment. |
-| `controllers/LockController.qml` | Per-monitor full-screen `PanelWindow` overlay shields (`ExclusionMode.Ignore`), `ShortcutInhibitor`, exclusive keyboard, unmodified hold-Esc 10 s abandon, unmodified Space pause/resume, break screen, commitment console (tasks + ambient panels + centered cava hero + Current Task drop target), task drag state functions (`beginTaskDrag`/`updateTaskDrag`/`finishTaskDrag`), `EqVisualizer`, `GlassSheen`. |
+| `controllers/LockController.qml` | Per-monitor full-screen `PanelWindow` overlay shields (`ExclusionMode.Ignore`), `ShortcutInhibitor`, exclusive keyboard, unmodified hold-Esc 10 s finish/leave, unmodified Space pause/resume, break screen, commitment console (tasks + ambient panels + centered cava hero + Current Task drop target), task drag state functions (`beginTaskDrag`/`updateTaskDrag`/`finishTaskDrag`), `EqVisualizer`, `GlassSheen`. |
 | `controllers/BlockController.qml` | Hyprland toplevel app blocking (close new, hide/restore existing) without root; async refresh settle timers. |
 | `controllers/HostsBlock.qml` | Timeout-wrapped pkexec lifecycle for the root hosts helper; stale marker recovery. |
 | `controllers/AudioController.qml` | Supervises the long-lived `omafocus-audio` helper with `--spectrum`, writes bounded mixer JSON lines, parses real audio spectrum frames and stream/sound failure lines. |
@@ -87,6 +87,9 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   `shortcuts.timerStudy` (no `R Reset`/presets claim) in study mode; Pomodoro
   uses `shortcuts.timer` (includes `R Reset`). `completePhase` returns unchanged
   when called before `isDue`, preventing premature full-target credit.
+  `RoomView` sizes the ring from the visible rows (`compactStage` under 340 px
+  uses 12 px gaps and reserves the preset + reset/commit rows), so the Pomodoro
+  circle and controls never collide with the bottom shortcut bar at 960×540.
 - **Live totals:** `Model.liveExtraSeconds(state, now)` includes only focus-phase
   segments (never a running break), trims them to `totalSec` when a target exists
   (overdue timers show only earned time), and splits across logical days. It
@@ -300,10 +303,15 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   is valid). Once started (`commitment.startedAt > 0`), `Service.committed` is
   true even while paused or between stop/save segments, so shields stay up.
   Disarming is allowed only before commitment starts; running/paused/started
-  commitments end via hold-Esc. Space in a committed session pauses/saves Total
-  Timer (keeping commitment active) or pauses/resumes Pomodoro. Hold Esc 10 s
-  abandons: active segments' elapsed seconds are credited as abandoned (pause
-  gaps excluded) and Pomodoro cycles are not incremented. `LockController`
+  commitments end via hold-Esc or by completing the active task. Space in a
+  committed session pauses/saves Total Timer (keeping commitment active) or
+  pauses/resumes Pomodoro. Hold Esc 10 s calls `Model.finishCommitment`: active
+  segments' elapsed seconds are credited as a completed session, day session
+  count increments, and a Pomodoro focus with at least one second increments
+  `completedSessions` and advances to its break (auto-started if configured);
+  an idle already-saved study session just unlocks. A quick Esc tap is ignored.
+  `LockController.toggleTask` also finishes the commitment successfully when the
+  active task (`session.task`) is checked done. `LockController`
   cancels a held Esc when the shield's keyCatcher loses active focus,
   `ownsKeyboard` drops, `focusedScreen` changes, or commitment clears. The lock
   and break keyCatcher only acts on unmodified Esc/Space (`plainKey`), so a
@@ -311,7 +319,8 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   timer. The commitment shield adds a console that keeps the lock intact:
   - centered hero with timer, centered cava spectrum, current task, hold-Esc
     progress; the active task row is selected after state load (`Qt.callLater`);
-  - left Tasks panel: checkboxes/Enter tick off, row click or drag-and-drop a
+  - left Tasks panel: checkboxes/Enter tick off (checking the active task done
+    completes and counts the session and unlocks), row click or drag-and-drop a
     row onto the centered Current Task card sets the current session task via
     `root.beginTaskDrag` / `updateTaskDrag` / `finishTaskDrag` (global drag
     state including `taskDragScreen`, 8 px threshold, drop highlight, floating
@@ -356,7 +365,7 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   rollback and keeps the newest 512 segments.
 - Hard lock: Quickshell `ShortcutInhibitor` on the focused shield + per-monitor
   full-screen `WlrLayer.Overlay` shields with `WlrKeyboardFocus.Exclusive` and
-  `ExclusionMode.Ignore`; held Esc for 10,000 ms calls `abandonCommitment()`.
+  `ExclusionMode.Ignore`; held Esc for 10,000 ms calls `finishCommitment()`.
   Live config previously had one universal `SUPER+SPACE` omacast bind and zero
   `dont_inhibit` binds; Hyprland skips binds while an inhibitor is active. No
   Hyprland submap; the plugin performs no shared config edits (documented

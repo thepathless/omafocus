@@ -69,7 +69,12 @@ Item {
   readonly property bool modeLocked: session.status !== "idle" || commitmentArmed
   readonly property bool canArmCommit: session.phase === "focus" && !locked
     && (commitmentArmed ? !running : (session.status === "idle" || session.status === "running"))
-  readonly property real ringSize: Math.max(Style.space(150), Math.min(width * 0.48, height - Style.space(126)))
+  readonly property bool compactStage: height > 0 && height < Style.space(340)
+  readonly property real stageSpacing: Style.space(compactStage ? 12 : 20)
+  readonly property real stageFixedHeight: (study ? Style.space(68) : Style.space(100))
+    + stageSpacing * (study ? 2 : 3) + Style.space(compactStage ? 8 : 16)
+  readonly property real ringSize: Math.max(Style.space(compactStage ? 110 : 150),
+    Math.min(width * 0.48, height - stageFixedHeight))
   readonly property real timePixelSize: ringSize * (timeText.length > 5 ? 0.19 : 0.27)
 
   property bool resetFlash: false
@@ -125,7 +130,7 @@ Item {
     Column {
       anchors.centerIn: parent
       width: parent.width
-      spacing: Style.space(20)
+      spacing: view.stageSpacing
 
       Rectangle {
         id: modeSwitch

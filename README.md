@@ -145,9 +145,11 @@ working without either.
   through mpv IPC without cutting the ambient loop. `Tab` switches panels;
   every action is keyboard accessible.
   Modified shortcuts such as `SUPER+SPACE` are swallowed without acting. Hold
-  plain `Esc` for **10 seconds** to end commitment; time is always credited to
-  Stats (abandoned time is marked abandoned, never lost). DND/app/site blocking
-  follow the focus session; DND is restored after focus.
+  plain `Esc` for **10 seconds** to finish the focus session and leave; elapsed
+  time is saved as completed and counted in Stats (ticking the active task done
+  in the console also completes and counts the session and releases the lock).
+  A quick Esc tap is ignored. DND/app/site blocking follow the focus session;
+  DND is restored after focus.
 - **Break screen** - optional full-screen break overlay on every monitor; plain
   `Esc` dismisses it, plain `Space` starts/pauses the break.
 - **Theme-native and private** - default colors come from Omarchy theme roles
@@ -229,7 +231,7 @@ The Settings view shows this exact command when the helper is missing. The
 plugin invokes the installed helper through `/usr/bin/timeout 120 /usr/bin/pkexec`
 when a site block must be applied or cleared: at focus start/end, when the site
 list changes while focus is active, and for stale-marker recovery. Pausing focus
-keeps the block active; breaks and finishing/abandoning clear it. Each such
+keeps the block active; breaks and finishing commitment clear it. Each such
 change prompts through polkit unless your system already authorizes it. Without
 the helper, everything else works.
 
@@ -282,8 +284,12 @@ TTY/SSH, root, the power button, or compositor binds explicitly flagged
 `dont_inhibit` in a user's config. If the shell crashes, the inhibitor disappears
 and the lock releases; the timer keeps running from its saved state and the
 service re-engages the lock on shell restart if a committed session is still
-running. A deliberate 10-second `Esc` hold ends the commitment; elapsed time is
-kept in Stats as abandoned and a Pomodoro cycle is not counted.
+running. A deliberate 10-second `Esc` hold finishes the commitment normally:
+elapsed time is credited as a completed session, day session count increments,
+and in Pomodoro the focus cycle is counted and advances to its break (unless the
+session had less than one second). Ticking the active task done in the lock
+console does the same; a quick Esc tap is ignored. Historical imported
+`abandoned` records are still displayed as Abandoned in Stats.
 
 ## Site blocking: friction, not a firewall
 

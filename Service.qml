@@ -538,11 +538,21 @@ Item {
     commit(next, true)
   }
 
-  function abandonCommitment() {
-    if (!root.ready || !root.committed) return
-    var next = Model.abandonCommitment(root.state, Date.now())
+  function finishCommitment() {
+    if (!root.ready || !root.state.commitment.active) return
+    var stamp = Date.now()
+    var wasActive = root.state.session.status === "running" || root.state.session.status === "paused"
+    var beforeSec = wasActive
+      ? Math.min(Model.elapsedSeconds(root.state.session, stamp),
+        root.state.session.totalSec > 0 ? root.state.session.totalSec : Model.MAX_SESSION_SECONDS)
+      : 0
+    var next = Model.finishCommitment(root.state, stamp)
     commit(next, true)
-    root.notifyAbandoned()
+    if (beforeSec >= 1) {
+      root.savedNotice = strings.t("timer.saved").arg(Model.formatDuration(beforeSec))
+      savedNoticeTimer.restart()
+    }
+    root.notifyCommitmentEnded()
   }
 
   function dismissBreakOverlay() {
@@ -779,8 +789,8 @@ Item {
     hosts.refreshStatus()
   }
 
-  function notifyAbandoned() {
-    sendNotification(strings.t("notification.abandoned"), strings.t("notification.abandonedBody"))
+  function notifyCommitmentEnded() {
+    sendNotification(strings.t("notification.commitmentEnded"), strings.t("notification.commitmentEndedBody"))
   }
 
   // ---- Controllers ---------------------------------------------------------

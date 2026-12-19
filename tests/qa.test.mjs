@@ -93,7 +93,7 @@ test('hard commitment uses ShortcutInhibitor and never a Hyprland submap in the 
   assert.ok(lock.includes('WlrKeyboardFocus.Exclusive'))
   assert.ok(lock.includes('holdTimer'))
   assert.ok(lock.includes('interval: 10000'))
-  assert.ok(lock.includes('abandonCommitment'))
+  assert.ok(lock.includes('finishCommitment'))
   for (const [name, src] of Object.entries(qmlByName)) {
     assert.ok(!src.includes('hl.define_submap') && !src.includes('dispatch("submap'), `${name} must not use a submap`)
     assert.ok(!src.includes('hl.unbind'), `${name} must not unbind user config`)
@@ -404,7 +404,7 @@ test('audit regressions: private journal queue/search, contrast, scroll, focus a
     assert.ok(journal.includes(token), `JournalView missing ${token}`)
   }
   const service = qmlByName['Service.qml']
-  for (const token of ['function contrastTextOn', 'readonly property color accentTextColor', 'Model.SOUND_IDS.indexOf(key)']) {
+  for (const token of ['function contrastTextOn', 'readonly property color accentTextColor', 'Model.SOUND_IDS.indexOf(key)', 'function finishCommitment()', 'notifyCommitmentEnded']) {
     assert.ok(service.includes(token), `Service missing ${token}`)
   }
   const stats = qmlByName['views/StatsView.qml']
@@ -415,6 +415,14 @@ test('audit regressions: private journal queue/search, contrast, scroll, focus a
   for (const token of ['dayStamp', 'if (view.editingId.length > 0)']) assert.ok(habits.includes(token), `HabitsView missing ${token}`)
   const tasks = qmlByName['views/TasksView.qml']
   assert.ok(tasks.includes('if (view.editingId.length > 0)'), 'TasksView row click must not steal inline-edit focus')
+  const lock = qmlByName['controllers/LockController.qml']
+  for (const token of ['function toggleTask(item)', 'if (found && found.node && found.node.done) root.service.finishCommitment()', 'root.service.finishCommitment()']) {
+    assert.ok(lock.includes(token), `LockController missing ${token}`)
+  }
+  const room = qmlByName['views/RoomView.qml']
+  for (const token of ['compactStage', 'stageSpacing', 'stageFixedHeight', 'spacing: view.stageSpacing']) {
+    assert.ok(room.includes(token), `RoomView missing ${token}`)
+  }
   const sounds = qmlByName['views/SoundsView.qml']
   assert.ok(!sounds.includes('view.allDefs.length === 0 && event.key !== Qt.Key_A'), 'SoundsView must allow R restore when all cards are hidden')
   for (const token of ['masterSliderMouse', 'activeFocusOnTab: true', 'Keys.onPressed']) assert.ok(sounds.includes(token), `SoundsView missing ${token}`)

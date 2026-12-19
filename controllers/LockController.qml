@@ -184,9 +184,16 @@ Item {
     root.taskSelectedIndex = root.toIndex(root.taskSelectedIndex + delta, root.tasks.length)
   }
 
+  function toggleTask(item) {
+    if (!item || !root.service) return
+    root.service.toggleTask(item.id)
+    if (!root.committed || !root.sessionTask || String(item.text) !== root.sessionTask) return
+    var found = Model.findTask(root.service.state.tasks, item.id)
+    if (found && found.node && found.node.done) root.service.finishCommitment()
+  }
+
   function toggleSelectedTask() {
-    var item = root.selectedTask()
-    if (item && root.service) root.service.toggleTask(item.id)
+    root.toggleTask(root.selectedTask())
   }
 
   function focusSelectedTask() {
@@ -384,7 +391,7 @@ Item {
       root.holding = false
       root.holdScreen = ""
       holdAnim.stop()
-      if (root.service && root.committed) root.service.abandonCommitment()
+      if (root.service && root.committed) root.service.finishCommitment()
       root.holdProgress = 0
       root.holdStartMs = 0
     }
@@ -851,7 +858,7 @@ Item {
                       onClicked: {
                         root.focusArea = "tasks"
                         root.taskSelectedIndex = taskRow.index
-                        if (root.service) root.service.toggleTask(taskRow.modelData.id)
+                        root.toggleTask(taskRow.modelData)
                         if (taskAddInput.activeFocus) taskAddInput.focus = false
                         if (taskEditInput.activeFocus) taskEditInput.focus = false
                         keyCatcher.forceActiveFocus()

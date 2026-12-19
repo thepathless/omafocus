@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "thepathless.omafocus",
   "name": "OmaFocus Room",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "author": "Suva",
   "license": "MIT",
   "description": "Whole-screen local focus workspace for Omarchy: Total Timer and Pomodoro, exact stats, nested tasks, habits, offline ambient music, private Journal with dictation/OpenCode insights, app/site blocking and a hard commitment mode.",

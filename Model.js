@@ -1304,27 +1304,50 @@ function syncDue(state, now) {
   return { state: next, event: { type: "complete", previousPhase: previousPhase, mode: mode } }
 }
 
-function abandonCommitment(state, now) {
+function finishCommitment(state, now) {
   var current = normalizeState(state, now)
   if (!current.commitment.active) return current
   var stamp = toMs(now)
   var next = clone(current)
-  closeOpenSegment(next.session, stamp)
-  var limitMs = next.session.totalSec > 0 ? next.session.totalSec * 1000 : 0
-  var creditedSegments = limitMs > 0
-    ? trimSegmentsToLimit(next.session.segments, stamp, limitMs)
-    : next.session.segments
-  var completedAt = lastSegmentEnd(creditedSegments, stamp)
-  var actual = Math.min(MAX_SESSION_SECONDS, Math.floor(elapsedMs({ segments: creditedSegments }, stamp) / 1000))
-  if (actual > 0) {
-    creditFocus(next, creditedSegments, actual, completedAt, next.session.mode, next.session.task, "abandoned", false)
+  var session = next.session
+  var active = session.status === "running" || session.status === "paused"
+  var focusSec = 0
+  if (active) {
+    closeOpenSegment(session, stamp)
+    var limitMs = session.totalSec > 0 ? session.totalSec * 1000 : 0
+    var creditedSegments = limitMs > 0
+      ? trimSegmentsToLimit(session.segments, stamp, limitMs)
+      : session.segments
+    var completedAt = lastSegmentEnd(creditedSegments, stamp)
+    focusSec = Math.min(MAX_SESSION_SECONDS, Math.floor(elapsedMs({ segments: creditedSegments }, stamp) / 1000))
+    if (focusSec >= 1) {
+      creditFocus(next, creditedSegments, focusSec, completedAt, session.mode, session.task, "completed", true)
+    }
+  }
+  if (session.mode === "pomodoro" && focusSec >= 1) {
+    next.completedSessions = Math.min(1000000, next.completedSessions + 1)
+    var every = presetConfig(session.preset).longEvery
+    session.phase = next.completedSessions % every === 0 ? "long" : "short"
+    session.totalSec = phaseDurationFor(next, session.phase)
+    session.segments = []
+    if (next.settings.autoStart) {
+      openSegment(session, stamp)
+      session.status = "running"
+    } else {
+      session.status = "idle"
+    }
+  } else if (session.mode === "pomodoro") {
+    session.phase = "focus"
+    session.totalSec = phaseDurationFor(next, "focus")
+    session.segments = []
+    session.status = "idle"
+  } else {
+    session.phase = "focus"
+    session.totalSec = 0
+    session.segments = []
+    session.status = "idle"
   }
   next.commitment = defaultCommitment()
-  next.session.phase = "focus"
-  next.session.status = "idle"
-  next.session.segments = []
-  if (next.session.mode === "study") next.session.totalSec = 0
-  else next.session.totalSec = phaseDurationFor(next, "focus")
   return next
 }
 
