@@ -391,6 +391,55 @@ test('controllers pass required environments and hardening fixes are wired', () 
   assert.ok(audioTest.includes('class SpectrumTests'), 'audio helper spectrum tests missing')
 })
 
+test('audit regressions: private journal queue/search, contrast, scroll, focus and validation', () => {
+  const controller = qmlByName['controllers/JournalController.qml']
+  for (const token of ['analysisQueue', 'resolvedModel', 'OMAFOCUS_OPENCODE_MODEL', 'startAnalysis(queue[0])', 'function startDictation()']) {
+    assert.ok(controller.includes(token), `JournalController missing ${token}`)
+  }
+  assert.ok(!controller.includes('queuedAnalysisDate'), 'Journal analysis queue must not use a single slot')
+  const readBody = controller.slice(controller.indexOf('id: readProc'), controller.indexOf('function sameTags'))
+  assert.ok(!readBody.includes('requestAnalysis'), 'opening a saved journal day must not auto-send it to OpenCode')
+  const journal = qmlByName['views/JournalView.qml']
+  for (const token of ['searchSynced', 'readOnly: !view.journal || view.journal.loadingDay', 'journal.listError', 'journal.resolvedModel', 'Key_F10', 'Key_F11']) {
+    assert.ok(journal.includes(token), `JournalView missing ${token}`)
+  }
+  const service = qmlByName['Service.qml']
+  for (const token of ['function contrastTextOn', 'readonly property color accentTextColor', 'Model.SOUND_IDS.indexOf(key)']) {
+    assert.ok(service.includes(token), `Service missing ${token}`)
+  }
+  const stats = qmlByName['views/StatsView.qml']
+  for (const token of ['dayStamp', 'statsMonthFlick', 'statsYearFlick', 'cellTextColor', 'sessionStatusLabel(modelData.status)', 'stats.day.sessionOne']) {
+    assert.ok(stats.includes(token), `StatsView missing ${token}`)
+  }
+  const habits = qmlByName['views/HabitsView.qml']
+  for (const token of ['dayStamp', 'if (view.editingId.length > 0)']) assert.ok(habits.includes(token), `HabitsView missing ${token}`)
+  const tasks = qmlByName['views/TasksView.qml']
+  assert.ok(tasks.includes('if (view.editingId.length > 0)'), 'TasksView row click must not steal inline-edit focus')
+  const sounds = qmlByName['views/SoundsView.qml']
+  assert.ok(!sounds.includes('view.allDefs.length === 0 && event.key !== Qt.Key_A'), 'SoundsView must allow R restore when all cards are hidden')
+  for (const token of ['masterSliderMouse', 'activeFocusOnTab: true', 'Keys.onPressed']) assert.ok(sounds.includes(token), `SoundsView missing ${token}`)
+  const settings = qmlByName['views/SettingsView.qml']
+  for (const token of ['appError', 'settings.appInvalid', 'settings.appDuplicate', 'settings.appLimit', 'Model.sanitizeApp', 'view.service.setAppearanceValue("customAccent", clean)']) {
+    assert.ok(settings.includes(token), `SettingsView missing ${token}`)
+  }
+  assert.ok(settings.includes('appRemoveMouse.activeFocus') && settings.includes('domainRemoveMouse.activeFocus'), 'blocked chip remove controls must be focusable')
+  const block = qmlByName['controllers/BlockController.qml']
+  for (const token of ['function workspaceTarget', 'function hydrateHidden', 'function persistHidden', 'reconcileHiddenWindows()']) {
+    assert.ok(block.includes(token), `BlockController missing ${token}`)
+  }
+  assert.ok(qmlByName['controllers/HostsBlock.qml'].includes('retryTimer'), 'HostsBlock must retry failed helper calls')
+  assert.ok(qmlByName['controllers/NotifyController.qml'].includes('root.action = "hold"'), 'NotifyController must wait for DND hold persistence')
+  const journalHelper = readRepoFile('bin/omafocus-journal')
+  for (const token of ['def cleanup_stale_tempdirs', 'omafocus-journal-%d-', 'OpenCode attempted to use tools']) {
+    assert.ok(journalHelper.includes(token), `journal helper missing ${token}`)
+  }
+  const audioHelper = readRepoFile('bin/omafocus-audio')
+  for (const token of ['def cleanup_stale_ipc_dirs', 'omafocus-audio-%d-']) assert.ok(audioHelper.includes(token), `audio helper missing ${token}`)
+  assert.equal(typeof catalog['settings.appInvalid'], 'string')
+  assert.equal(typeof catalog['stats.day.sessionOne'], 'string')
+  assert.ok(catalog['journal.insightsModel'].includes('%1'), 'OpenCode model label must show the resolved model')
+})
+
 test('Settings and views keep keyboard, validation and focus fixes', () => {
   const settings = qmlByName['views/SettingsView.qml']
   for (const token of ['Window.window', 'focusedItem', 'ensureFocusVisible', 'accentDirty', 'domainError', 'settings.domainInvalid', 'Model.sanitizeDomain', 'Model.MAX_DOMAINS', 'if (top < viewTop + Style.space(6))']) {

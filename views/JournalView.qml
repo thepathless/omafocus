@@ -27,6 +27,7 @@ Item {
 
   property var strings: Commons.Translations { directory: Qt.resolvedUrl("../i18n") }
   property string searchDraft: ""
+  property bool searchSynced: false
   property string tagDraft: ""
   property string tagError: ""
   property bool syncingEditor: false
@@ -57,6 +58,12 @@ Item {
 
   function refresh() {
     if (!view.journal) return
+    view.todayDate = Model.dateKey(Date.now(), 0)
+    if (!view.searchSynced) {
+      view.searchSynced = true
+      view.searchDraft = String(view.journal.query || "")
+      if (searchInput) searchInput.text = view.searchDraft
+    }
     view.journal.ensureLoaded()
     if (view.journal.loadRevision !== view.lastSyncRevision) view.syncEditorFromJournal()
     else {
@@ -229,6 +236,7 @@ Item {
   }
 
   function goToday() {
+    view.todayDate = Model.dateKey(Date.now(), 0)
     view.selectDay(view.todayDate)
   }
 
@@ -271,25 +279,24 @@ Item {
   function toggleDictation() {
     if (!view.journal) return
     view.focusEditor()
-    if (view.dictationState === "recording") view.journal.stopDictation()
-    else if (view.dictationState === "starting") view.journal.stopDictation()
-    else if (view.dictationState === "idle" || view.dictationState === "error") view.journal.startDictation()
+    if (view.dictationState === "recording" || view.dictationState === "starting") view.journal.stopDictation()
+    else if (view.dictationState !== "stopping") view.journal.toggleDictation()
   }
 
   function startDictationFromKey() {
     if (!view.journal) return
     view.focusEditor()
-    if (view.dictationState === "idle" || view.dictationState === "error") view.journal.startDictation()
+    if (view.dictationState !== "starting" && view.dictationState !== "stopping") view.journal.startDictation()
   }
 
   function stopDictationFromKey() {
     if (!view.journal) return
     view.focusEditor()
-    if (view.dictationState === "recording" || view.dictationState === "starting") view.journal.stopDictation()
+    if (view.dictationState !== "stopping") view.journal.stopDictation()
   }
 
   function analyzeNow() {
-    if (!view.journal) return
+    if (!view.journal || String(view.journal.draftBody || "").trim().length === 0) return
     if (view.journal.draftDirty) view.journal.flush()
     else view.journal.retryAnalysis()
   }
@@ -334,6 +341,16 @@ Item {
     interval: 260
     repeat: false
     onTriggered: if (view.journal) view.journal.refresh(view.searchDraft)
+  }
+
+  Timer {
+    interval: 60000
+    repeat: true
+    running: true
+    onTriggered: {
+      var current = Model.dateKey(Date.now(), 0)
+      if (view.todayDate !== current) view.todayDate = current
+    }
   }
 
   Connections {
@@ -413,6 +430,7 @@ Item {
         }
         TextInput {
           id: searchInput
+          objectName: "journalSearchInput"
           anchors.fill: parent
           anchors.leftMargin: Style.space(10)
           anchors.rightMargin: Style.space(10)
@@ -476,7 +494,19 @@ Item {
 
           Text {
             width: parent.width
-            visible: !(view.journal && view.journal.days && view.journal.days.length > 0)
+            visible: !!(view.journal && view.journal.listError && view.journal.listError.length > 0)
+            textFormat: Text.PlainText
+            text: view.journal && view.journal.listError ? view.journal.listError : ""
+            color: view.urgentColor
+            font.family: view.uiFont
+            font.pixelSize: Style.font.bodySmall
+            wrapMode: Text.WordWrap
+          }
+
+          Text {
+            width: parent.width
+            visible: !(view.journal && view.journal.listError && view.journal.listError.length > 0)
+              && !(view.journal && view.journal.days && view.journal.days.length > 0)
             textFormat: Text.PlainText
             text: view.journal && view.journal.listLoading ? view.strings.t("journal.status.loading")
               : (view.searchDraft.length > 0 ? view.strings.t("journal.noSearchResults") : view.strings.t("journal.noEntries"))
@@ -877,6 +907,7 @@ Item {
             textFormat: TextEdit.PlainText
             selectByMouse: true
             activeFocusOnTab: true
+            readOnly: !view.journal || view.journal.loadingDay || String(view.journal.currentDate || "").length === 0
             color: view.foreground
             selectionColor: view.accentColor
             selectedTextColor: view.selectionTextColor
@@ -1023,7 +1054,7 @@ Item {
             Text {
               width: parent.width
               textFormat: Text.PlainText
-              text: view.strings.t("journal.insightsModel")
+              text: view.strings.t("journal.insightsModel").arg(view.journal ? view.journal.resolvedModel : Model.JOURNAL_MODEL)
               color: view.dimForeground
               font.family: view.uiFont
               font.pixelSize: Style.font.caption
@@ -1056,7 +1087,7 @@ Item {
               focusable: false
               bordered: true
               visible: !view.analyzing
-              enabled: view.journal && view.journal.helperPath !== undefined
+              enabled: !!view.journal && String(view.journal.draftBody || "").trim().length > 0
               text: view.analysisError ? view.strings.t("journal.insightsRetry") : view.strings.t("journal.insightsAnalyzeNow")
               fontFamily: view.uiFont
               fontSize: Style.font.caption

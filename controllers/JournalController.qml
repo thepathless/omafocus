@@ -73,7 +73,12 @@ Item {
   property string analyzeLine: ""
   property string analyzeError: ""
   property bool analyzeOverflow: false
-  property string queuedAnalysisDate: ""
+  property var analysisQueue: []
+
+  readonly property string resolvedModel: {
+    var configured = String(Quickshell.env("OMAFOCUS_OPENCODE_MODEL") || "").trim().slice(0, 120)
+    return configured.length > 0 ? configured : root.model
+  }
 
   readonly property string dictationCmd: (service && service.omarchyRoot ? service.omarchyRoot : "/usr/share/omarchy")
     + "/bin/omarchy-dictation"
@@ -267,7 +272,6 @@ Item {
       root.analysisError = ""
       root.analysisState = root.analysisRunning ? "analyzing" : "idle"
       root.loadRevision += 1
-      if (root.draftBody.trim().length > 0) root.requestAnalysis(parsed.date)
     }
   }
 
@@ -434,18 +438,22 @@ Item {
   function requestAnalysis(date) {
     if (!root.alive || !root.validDate(date) || root.helperPath.length === 0) return
     if (analyzeProc.running) {
-      root.queuedAnalysisDate = date
+      var queue = (root.analysisQueue || []).slice()
+      if (queue.indexOf(date) === -1) {
+        queue.push(date)
+        while (queue.length > 32) queue.shift()
+        root.analysisQueue = queue
+      }
       return
     }
     root.startAnalysis(date)
   }
 
   function retryAnalysis() {
-    if (root.currentDate.length > 0) root.requestAnalysis(root.currentDate)
+    if (root.currentDate.length > 0 && String(root.draftBody || "").trim().length > 0) root.requestAnalysis(root.currentDate)
   }
 
   function startAnalysis(date) {
-    root.queuedAnalysisDate = ""
     root.analysisRunning = true
     root.analysisDate = date
     root.analysisState = "analyzing"
@@ -455,7 +463,7 @@ Item {
     root.analyzeOverflow = false
     analyzeProc.command = [
       "/usr/bin/python3", "-I", "-S", root.helperPath, "analyze",
-      "--date", date, "--model", root.model
+      "--date", date, "--model", root.resolvedModel
     ]
     analyzeProc.running = true
   }
@@ -494,21 +502,24 @@ Item {
         else root.analysisError = root.cleanError(root.analyzeError) || "OpenCode analysis failed."
       }
       root.analysisRunning = false
-      var queued = root.queuedAnalysisDate
-      root.queuedAnalysisDate = ""
-      if (queued.length > 0) root.startAnalysis(queued)
+      var queue = (root.analysisQueue || []).slice()
+      if (queue.length > 0) {
+        root.analysisQueue = queue.slice(1)
+        root.startAnalysis(queue[0])
+      }
     }
   }
 
   // ---- Omarchy dictation backend ------------------------------------------
 
   function toggleDictation() {
+    if (root.dictationState === "starting" || root.dictationState === "stopping") return
     if (root.dictationState === "recording") root.stopDictation()
-    else if (root.dictationState === "idle" || root.dictationState === "error") root.startDictation()
+    else root.runDictation("toggle")
   }
 
   function startDictation() {
-    if (root.dictationState === "starting" || root.dictationState === "stopping" || root.dictationState === "recording") return
+    if (root.dictationState === "starting" || root.dictationState === "stopping") return
     root.dictationError = ""
     root.dictationState = "starting"
     root.dictationPendingStop = false
@@ -520,7 +531,7 @@ Item {
       root.dictationPendingStop = true
       return
     }
-    if (root.dictationState !== "recording") return
+    if (root.dictationState === "stopping") return
     root.dictationState = "stopping"
     root.runDictation("stop")
   }
@@ -556,6 +567,9 @@ Item {
           root.dictationPendingStop = false
           root.stopDictation()
         }
+      } else if (root.dictationCommand === "toggle") {
+        root.dictationState = "idle"
+        root.dictationError = ""
       } else {
         root.dictationState = "idle"
         root.dictationError = ""

@@ -18,7 +18,7 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 
 | File | Role |
 | --- | --- |
-| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.4.2. |
+| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.4.3. |
 | `Service.qml` | State owner: loads/migrates/saves via `omafocus-state`, tick/actions, notifications/chime, appearance/stream/delete/audio-failure actions, Liquid Glass palette/token derivation, child controllers (including `JournalController`), `journal` accessor and `flushJournal()`. |
 | `Theme.js` | Neutral presentation palette for Liquid Glass (dark/light `#f5f5f7` / `#1d1d1f` foreground, neutral glass base/panel/rim fills and alphas) and `Liberation Sans` UI font choice. No accent/status colors; those stay on Omarchy theme roles. No state or I/O. |
 | `Model.js` | Pure schema v2 model, v1 migration, timer segments, day split credit, stats, year mini-month data, tasks, habits, settings, custom YouTube stream validation, hidden sounds, appearance, plain-text helper. |
@@ -35,7 +35,7 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 | `bin/omafocus-state` | Python3 `-I` stdlib helper: verified 0700/0600 bounded state read/write, compact UTF-8 line-framed stdin write. |
 | `bin/omafocus-audio` | Python3 `-I -S` stdlib mpv supervisor: one mpv per active sound, loop or yt-dlp stream, IPC volume for streams, child supervision, cleanup on EOF/SIGTERM, opt-in `--spectrum` monitor capture + pure-Python 24-band FFT. |
 | `bin/omafocus-hosts` | Optional root-owned bash helper: `/etc/hosts` marker block, IPv4+IPv6, domain validation, 200 max, projected-output size bound. |
-| `bin/omafocus-journal` | Python3 `-I -S` stdlib Journal helper: `list`/`read`/`write`/`analyze`, private `0700`/`0600` atomic Markdown under `~/Documents/Journal/YYYY/YYYY-MM-DD.md`, derived `.omafocus/analysis/` JSON, deterministic cumulative profile, symlink/FIFO/oversize refusal, bounded OpenCode child (`90 s` timeout, `--agent plan`, validated JSON). |
+| `bin/omafocus-journal` | Python3 `-I -S` stdlib Journal helper: `list`/`read`/`write`/`analyze`, private `0700`/`0600` atomic Markdown under `~/Documents/Journal/YYYY/YYYY-MM-DD.md`, derived `.omafocus/analysis/` JSON, deterministic cumulative profile, symlink/FIFO/oversize refusal, bounded OpenCode child (`90 s` timeout, `--standalone --agent omafocus-journal` deny-all config, stdin prompt from private cwd, validated JSON). |
 | `sounds/*.ogg` | 16 bundled loops normalised to about -21 LUFS integrated (peak-limited), each under 512 KiB (~4.5 MiB total); CC0/PD plus CC BY `thunderstorm.ogg`, credits in `SOUNDS_ATTRIBUTION.md`. |
 | `i18n/en.json` | English catalog, including mode-specific footer shortcuts, Appearance/Stream labels, lock console labels/hints, Journal UI/status/insight labels and validation messages. |
 | `tests/` | `model.test.mjs`, `qa.test.mjs`, `test_state_helper.py`, `test_audio_helper.py`, `test_hosts_helper.py`, `test_journal_helper.py` (see `docs/project/hardening.md` for current counts). |
@@ -122,11 +122,16 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   configured Omarchy backend; Hex here, never hardcoded in QML) and restores
   editor focus so the adapter's paste lands at the cursor; the user's existing
   Hyprland F10/F11 (XF86PickupPhone/HangupPhone) binds call the same adapter.
-  After a saved non-empty entry, `analyze` spawns `/usr/bin/opencode run
-  --agent plan --model opencode/deepseek-v4.1-flash-free --format json
-  --archived` (90 s timeout, bounded output, `/tmp` cwd, no file args) with the
-  entry text, manual mood/tags and derived-profile excerpt. The prompt wraps
-  the entry as untrusted data; the helper extracts the final JSON object and
+  After a saved non-empty entry (never merely on read), `analyze` spawns
+  `/usr/bin/opencode --standalone run --agent omafocus-journal --model
+  opencode/deepseek-v4.1-flash-free --format json --archived` with the prompt
+  on stdin, an empty 0700 temp cwd (swept if a helper dies), and
+  `OPENCODE_CONFIG_CONTENT` injecting the `omafocus-journal` agent with
+  `permissions: [{action:"*", resource:"*", effect:"deny"}]` (no tools).
+  Timeout 90 s, bounded output, no file args or prompt in argv; the helper
+  rejects tool events and derives error details from an OpenCode error event
+  when stderr is empty. The prompt wraps the entry as untrusted data; the
+  helper extracts the final schema-valid JSON object and
   clamps/validates every field (`mood`, `neetPgScore`, `gtScore`, `studyHours`,
   `questionsDone`, `weakSubjects`, `todos`, `personalLife`, `relationships`,
   `tags`, `summary`, `profileNote`). Unchanged `contentHash` skips OpenCode;
@@ -135,8 +140,41 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   totals, score history, mood average, recent to-dos/personal/relationship
   notes and the latest profile synthesis note). `OMAFOCUS_OPENCODE_BIN`,
   `OMAFOCUS_OPENCODE_MODEL` and `OMAFOCUS_ANALYZE_TIMEOUT` can override defaults
-  for tests/other setups; failures are shown in the insights card with a Retry
-  / Analyze now action and never block editing/saving.
+  for tests/other setups; `JournalController.resolvedModel` resolves
+  `OMAFOCUS_OPENCODE_MODEL`, passes it to the helper and shows it in the
+  insights label; failures are shown in the insights card with a Retry /
+  Analyze now action and never block editing/saving.
+- **Audit hardening (0.4.3):**
+  - Model: UTF-16 surrogate-safe text truncation, 1,000,000-byte UTF-8 state
+    budget, newest habit dates preserved, collision-proof ID allocation at
+    `MAX_NEXT_ID`, v1 mode alignment, commitment rejected on paused sessions,
+    due `skip` credits via `completePhase`, normalized blocked-app/domain
+    removal, block-hidden window persistence (`state.blockedHidden`).
+  - Journal: per-date `analysisQueue` processed sequentially; read never
+    triggers analysis; `readOnly` editor while loading/empty; preserved search
+    draft restored after view recreation; `listError` shown; malformed stored
+    analyses normalized/skipped; stale temp dir sweep; SIGTERM child kill plus
+    PDEATHSIG; dictation toggle/stop forwarded to the backend instead of
+    gating on stale local state.
+  - Helpers/controllers: DND hold write acknowledged via `writeCallbacks`
+    before `setDnd`; `BlockController` stores named/special workspace names,
+    persists hidden addresses and restores when classes unblock; `HostsBlock`
+    exponential retry for failed set/clear; audio `retry_volumes` restarts
+    after IPC timeout, stale cleanup kills process groups, spawn failure emits
+    a standard stopped diagnostic, private IPC/temp dirs swept after crashes;
+    `omafocus-state` rejects non-finite numbers and empty state with non-zero;
+    hosts helper rejects domains over 249 chars before `www.`.
+  - Views: Habits `dayStamp` prevents per-tick delegate rebuilds (inline edit
+    focus survives a running timer); Stats uses `dayStamp` with scrollable
+    Month/Year minimum heights; Room ring min adapts to short cards; contrast
+    tokens (`accentTextColor`, `contrastTextOn`) choose black/white from
+    relative luminance for selection and heatmap fills; Sounds allows `R`
+    restore with all cards hidden, preserves volume when master volume 0 is
+    reactivated, validates sound IDs and makes header/master controls
+    focusable; Settings shows duplicate/invalid/limit app errors and rejects an
+    empty custom accent instead of false selection; Tasks/Habits row clicks
+    keep inline edit focus; abandoned sessions show their label; singular
+    `1 session` label.
 - **Other view keys and scrolling:** `RoomView` M/R/C/1-3; `StatsView` tabs/months/year Enter with Up/Down only on Month and `yearMonths` mini heatmaps; `SoundsView` row-aware arrows, Shift+arrows/±, Enter, Del, A, M master, S stop-all, R restore; `TasksView`/`HabitsView` arrows, Enter, E, N, Delete only (not Backspace), S subtask, Left/Right collapse/expand; `SettingsView` wheel/arrow scroll, Tab-focusable buttons, `activeFocusOnTab` inputs, select-all on focus, `ensureFocusVisible()` auto-scroll, validated custom accent/domain drafts and NumberField/ValueSlider keyboard support. Non-focusable clicks call `focusRoom()`; add/save actions defer `returnFocus` with `Qt.callLater`; task/habit edit selects the existing value so typing replaces instead of appending. Every vertical `Flickable` uses Omarchy `WheelScroll` (`Style.touchpadScrollFactor`, 3×) with deliberate step heights; volume drags have separate MouseAreas so wheel over cards only scrolls.
 - **Liquid Glass feedback fixes (0.4.2):** `GlassSheen` no longer draws Bezier
   rim strokes (the unwanted top-right scribble art); it keeps only specular

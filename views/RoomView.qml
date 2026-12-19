@@ -69,7 +69,7 @@ Item {
   readonly property bool modeLocked: session.status !== "idle" || commitmentArmed
   readonly property bool canArmCommit: session.phase === "focus" && !locked
     && (commitmentArmed ? !running : (session.status === "idle" || session.status === "running"))
-  readonly property real ringSize: Math.max(Style.space(240), Math.min(width * 0.48, height - Style.space(230)))
+  readonly property real ringSize: Math.max(Style.space(150), Math.min(width * 0.48, height - Style.space(126)))
   readonly property real timePixelSize: ringSize * (timeText.length > 5 ? 0.19 : 0.27)
 
   property bool resetFlash: false
@@ -292,7 +292,7 @@ Item {
           EqVisualizer {
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(parent.width * 0.8, Style.space(460))
-            height: Math.max(Style.space(34), Math.min(Style.space(64), view.ringSize * 0.095))
+            height: Math.max(Style.space(18), Math.min(Style.space(64), view.ringSize * 0.095))
             active: view.service ? view.service.visualizerActive === true : false
             tint: view.themeAccent
             intensity: view.service ? view.service.eqIntensity / 100 : 0.55

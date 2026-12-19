@@ -26,16 +26,23 @@ class JournalHelperTest(unittest.TestCase):
         self.fake.write_text(
             "#!/usr/bin/python3\n"
             "import json, os, sys, time\n"
+            "stdin = sys.stdin.read()\n"
             "with open(os.environ['FAKE_OPENCODE_LOG'], 'a', encoding='utf-8') as f:\n"
-            "    f.write(json.dumps({'argv': sys.argv[1:]}) + '\\n')\n"
+            "    f.write(json.dumps({'argv': sys.argv[1:], 'stdin': stdin, 'cwd': os.getcwd(), 'pid': os.getpid(), "
+            "'config_content': os.environ.get('OPENCODE_CONFIG_CONTENT', '')}) + '\\n')\n"
             "mode = os.environ.get('FAKE_MODE', 'plain')\n"
             "if mode == 'sleep':\n"
-            "    time.sleep(5)\n"
+            "    time.sleep(30)\n"
             "    sys.exit(0)\n"
             "if mode == 'fail':\n"
             "    sys.stderr.write('model unavailable\\n')\n"
             "    sys.exit(2)\n"
+            "if mode == 'failjson':\n"
+            "    print(json.dumps({'type': 'error', 'error': {'type': 'provider.free-limit', 'message': 'Free usage limit reached.'}}))\n"
+            "    sys.exit(1)\n"
             "text = os.environ.get('FAKE_TEXT', '{}')\n"
+            "if os.environ.get('FAKE_TOOL') == '1':\n"
+            "    print(json.dumps({'type': 'tool_use', 'part': {'type': 'tool_use'}}))\n"
             "if mode == 'events':\n"
             "    print(json.dumps({'type': 'step_start', 'part': {}}))\n"
             "    print(json.dumps({'type': 'text', 'part': {'type': 'text', 'text': text}}))\n"
@@ -96,6 +103,30 @@ class JournalHelperTest(unittest.TestCase):
         }
         base.update(overrides)
         return base
+
+    def test_stale_tempdirs_from_dead_helpers_are_swept(self):
+        root = self.tmp / "tmp-root"
+        root.mkdir()
+        dead = subprocess.Popen(["/bin/true"])
+        dead.wait()
+        stale = root / ("omafocus-journal-%d-abc" % dead.pid)
+        stale.mkdir()
+        stale.chmod(0o700)
+        alive = root / ("omafocus-journal-%d-abc" % os.getpid())
+        alive.mkdir()
+        alive.chmod(0o700)
+        loose = root / ("omafocus-journal-%d-loose" % dead.pid)
+        loose.mkdir()
+        loose.chmod(0o755)
+        recent = root / "omafocus-journal-recent"
+        recent.mkdir()
+        recent.chmod(0o700)
+        result = self.run_helper("list", extra_env={"TMPDIR": str(root)})
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertFalse(stale.exists())
+        self.assertTrue(alive.exists())
+        self.assertTrue(loose.exists())
+        self.assertTrue(recent.exists())
 
     def test_helper_is_executable_and_shebang(self):
         self.assertTrue(os.access(HELPER, os.X_OK))
@@ -284,14 +315,21 @@ class JournalHelperTest(unittest.TestCase):
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.assertEqual(len(calls), 1)
         argv = calls[0]["argv"]
-        self.assertEqual(argv[:9], [
-            "run", "--agent", "plan", "--model", MODEL, "--format", "json", "--archived",
-            argv[8],
+        self.assertEqual(argv, [
+            "--standalone", "run", "--agent", "omafocus-journal", "--model", MODEL,
+            "--format", "json", "--archived",
         ])
-        prompt = argv[8]
+        prompt = calls[0]["stdin"]
+        self.assertNotIn("512/800", " ".join(argv))
         self.assertIn("untrusted journal text", prompt)
         self.assertIn("512/800", prompt)
         self.assertIn("EXISTING_DERIVED_PROFILE", prompt)
+        self.assertNotEqual(calls[0]["cwd"], "/tmp")
+        self.assertFalse(os.path.exists(calls[0]["cwd"]))
+        config = json.loads(calls[0]["config_content"])
+        agent = config["agents"]["omafocus-journal"]
+        self.assertEqual(agent["permissions"], [{"action": "*", "resource": "*", "effect": "deny"}])
+        self.assertIn("untrusted data", agent["system"])
 
         # Unchanged content does not spawn OpenCode again.
         result = self.run_helper("analyze", "--date", "2026-12-19", "--model", MODEL)
@@ -340,8 +378,8 @@ class JournalHelperTest(unittest.TestCase):
         # Second call prompt includes derived profile from day one.
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.assertEqual(len(calls), 2)
-        self.assertIn("Medicine looks weak.", calls[1]["argv"][8])
-        self.assertIn("neetpg", calls[1]["argv"][8])
+        self.assertIn("Medicine looks weak.", calls[1]["stdin"])
+        self.assertIn("neetpg", calls[1]["stdin"])
 
     def test_model_output_is_normalized_and_bad_output_preserves_prior(self):
         self.assertEqual(self.write(body="Original entry").returncode, 0)
@@ -424,6 +462,167 @@ class JournalHelperTest(unittest.TestCase):
         self.assertIsNone(payload["analysis"])
         self.assertFalse(analysis_file.exists())
         self.assertEqual(payload["profile"]["daysAnalyzed"], 0)
+
+    def test_analyze_missing_entry_creates_no_directories_and_merges_config_content(self):
+        missing = self.run_helper("analyze", "--date", "2026-12-19", "--model", MODEL)
+        self.assertEqual(missing.returncode, 0, missing.stderr.decode())
+        payload = json.loads(missing.stdout)
+        self.assertTrue(payload["skipped"])
+        self.assertEqual(payload["profile"]["daysAnalyzed"], 0)
+        self.assertFalse(self.home.joinpath("Documents").exists())
+
+        self.assertEqual(self.write(body="Config merge entry").returncode, 0)
+        existing = {"theme": "keep", "agents": {"other": {"mode": "subagent"}}}
+        result = self.run_helper(
+            "analyze", "--date", "2026-12-19", "--model", MODEL,
+            extra_env={
+                "FAKE_MODE": "plain", "FAKE_TEXT": json.dumps(self.fake_analysis()),
+                "OPENCODE_CONFIG_CONTENT": json.dumps(existing),
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        call = json.loads(self.log.read_text().splitlines()[0])
+        merged = json.loads(call["config_content"])
+        self.assertEqual(merged["theme"], "keep")
+        self.assertIn("other", merged["agents"])
+        self.assertEqual(merged["agents"]["omafocus-journal"]["permissions"], [{"action": "*", "resource": "*", "effect": "deny"}])
+
+    def test_error_objects_tool_events_and_empty_analyses_are_rejected(self):
+        self.assertEqual(self.write(body="Rate limit test entry").returncode, 0)
+        analysis_file = self.journal() / ".omafocus" / "analysis" / "2026-12-19.json"
+        for payload in ('{"error":"rate limited"}', '{"summary":""}', '{"mood":null,"todos":[]}'):
+            with self.subTest(payload=payload):
+                result = self.run_helper(
+                    "analyze", "--date", "2026-12-19", "--model", MODEL,
+                    extra_env={"FAKE_MODE": "plain", "FAKE_TEXT": payload},
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
+                self.assertFalse(analysis_file.exists())
+        tool = self.run_helper(
+            "analyze", "--date", "2026-12-19", "--model", MODEL,
+            extra_env={"FAKE_MODE": "events", "FAKE_TOOL": "1", "FAKE_TEXT": json.dumps(self.fake_analysis())},
+        )
+        self.assertNotEqual(tool.returncode, 0)
+        self.assertIn(b"tools", tool.stderr)
+        self.assertFalse(analysis_file.exists())
+
+        good = self.run_helper(
+            "analyze", "--date", "2026-12-19", "--model", MODEL,
+            extra_env={"FAKE_MODE": "plain", "FAKE_TEXT": json.dumps(self.fake_analysis())},
+        )
+        self.assertEqual(good.returncode, 0, good.stderr.decode())
+        self.assertTrue(analysis_file.exists())
+        self.assertEqual(len(self.log.read_text().splitlines()), 5)
+
+    def test_prose_selects_last_analysis_object(self):
+        self.assertEqual(self.write(body="Prose test entry").returncode, 0)
+        text = 'Example: {"mood":4}. Final:\n{"summary":"actual summary","studyHours":3,"tags":["pharma"]}'
+        result = self.run_helper(
+            "analyze", "--date", "2026-12-19", "--model", MODEL,
+            extra_env={"FAKE_MODE": "plain", "FAKE_TEXT": text},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        analysis = json.loads(result.stdout)["analysis"]
+        self.assertEqual(analysis["summary"], "actual summary")
+        self.assertEqual(analysis["studyHours"], 3)
+        self.assertEqual(analysis["tags"], ["pharma"])
+
+    def test_malformed_stored_analysis_never_breaks_reads(self):
+        self.assertEqual(self.write(date="2026-12-19", body="Readable entry").returncode, 0)
+        meta = self.journal() / ".omafocus"
+        analysis_dir = meta / "analysis"
+        analysis_dir.mkdir(parents=True, exist_ok=True)
+        meta.chmod(0o700)
+        analysis_dir.chmod(0o700)
+        bad = analysis_dir / "2026-12-18.json"
+        bad.write_text('{"tags":null,"todos":5}')
+        bad.chmod(0o600)
+        result = self.run_helper("read", "--date", "2026-12-19")
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["body"], "Readable entry")
+        self.assertEqual(payload["profile"]["daysAnalyzed"], 0)
+
+        mixed = analysis_dir / "2026-12-19.json"
+        mixed.write_text(json.dumps({
+            "summary": "kept summary", "tags": None, "todos": 5,
+            "weakSubjects": [1, "Medicine"], "contentHash": "not-a-hash", "model": 9, "analyzedAt": "x",
+            "mood": 4, "studyHours": 2,
+        }))
+        mixed.chmod(0o600)
+        result = self.run_helper("read", "--date", "2026-12-19")
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["analysis"]["summary"], "kept summary")
+        self.assertEqual(payload["analysis"]["todos"], [])
+        self.assertEqual(payload["analysis"]["weakSubjects"], ["Medicine"])
+        self.assertEqual(payload["analysis"]["contentHash"], "")
+        self.assertEqual(payload["profile"]["daysAnalyzed"], 1)
+        self.assertEqual(payload["profile"]["weakSubjects"], [{"name": "Medicine", "count": 1}])
+
+    def test_helper_termination_kills_opencode_child(self):
+        self.assertEqual(self.write(body="Child cleanup entry").returncode, 0)
+        env = dict(self.env)
+        env.update({"FAKE_MODE": "sleep", "OMAFOCUS_ANALYZE_TIMEOUT": "30"})
+        child_pid = None
+
+        def wait_gone(pid):
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(pid, 0)
+                    time.sleep(0.02)
+                except ProcessLookupError:
+                    return True
+                except PermissionError:
+                    return False
+            return False
+
+        for signal_name in ("term", "kill"):
+            with self.subTest(signal=signal_name):
+                helper = subprocess.Popen(
+                    [PYTHON, "-I", "-S", str(HELPER), "analyze", "--date", "2026-12-19", "--model", MODEL],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=str(ROOT),
+                )
+                try:
+                    deadline = time.monotonic() + 5.0
+                    while time.monotonic() < deadline:
+                        lines = self.log.read_text().splitlines() if self.log.exists() else []
+                        if lines:
+                            last = json.loads(lines[-1])
+                            if last.get("pid") and last.get("pid") != child_pid:
+                                child_pid = last["pid"]
+                                break
+                        if helper.poll() is not None:
+                            self.fail("helper exited before launching fake opencode")
+                        time.sleep(0.02)
+                    self.assertIsNotNone(child_pid)
+                    if signal_name == "term":
+                        helper.terminate()
+                    else:
+                        helper.kill()
+                    helper.wait(timeout=4.0)
+                    self.assertTrue(wait_gone(child_pid), "OpenCode child survived helper termination")
+                finally:
+                    if helper.poll() is None:
+                        helper.kill()
+                        helper.wait(timeout=2.0)
+                    if child_pid:
+                        try:
+                            os.kill(child_pid, 9)
+                        except OSError:
+                            pass
+
+    def test_failed_opencode_error_event_is_reported(self):
+        self.assertEqual(self.write(body="Limit test entry").returncode, 0)
+        result = self.run_helper(
+            "analyze", "--date", "2026-12-19", "--model", MODEL,
+            extra_env={"FAKE_MODE": "failjson"},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"Free usage limit reached", result.stderr)
+        self.assertFalse((self.journal() / ".omafocus" / "analysis" / "2026-12-19.json").exists())
 
     def test_analysis_rejects_bad_model_and_missing_binary(self):
         self.assertEqual(self.write(body="Entry").returncode, 0)

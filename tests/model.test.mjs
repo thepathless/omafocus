@@ -747,6 +747,32 @@ test('normalization reconciles nextId and keeps generated IDs unique', () => {
   assert.equal(round.settings.customStreams.length, 2)
 })
 
+test('ID allocation never collides at MAX_NEXT_ID or exhausted counters', () => {
+  const max = 9007199254740990
+  const raw = Model.defaultState(T0)
+  raw.nextId = max
+  raw.tasks = [{ id: 't' + max, text: 'Existing', done: false, collapsed: false, children: [] }]
+  raw.habits = [{ id: 'h' + max, name: 'Habit', done: [] }]
+  raw.settings.customStreams = [{ id: 'yt' + max, name: 'Stream', url: 'https://www.youtube.com/watch?v=jfKfPfyJRdk' }]
+  raw.sessions = [{ id: 's' + max, mode: 'study', startedAt: T0 - 1000, endedAt: T0, focusSec: 1, task: '', status: 'completed' }]
+  const s = Model.normalizeState(raw, T0)
+  const t = Model.addTask(s, null, 'Next task', T0)
+  const ids = t.tasks.map(x => x.id)
+  assert.equal(new Set(ids).size, ids.length)
+  assert.match(ids[ids.length - 1], /^t[-0-9a-z]+$/)
+  const h = Model.addHabit(t, 'Next habit', T0)
+  assert.notEqual(h.habits[h.habits.length - 1].id, 'h' + max)
+  const st = Model.addCustomStream(h, 'https://youtu.be/abcdefghijk', 'Next', T0)
+  assert.notEqual(st.settings.customStreams[st.settings.customStreams.length - 1].id, 'yt' + max)
+  const round = Model.normalizeState(JSON.parse(JSON.stringify(st)), T0)
+  assert.equal(round.tasks.length, 2)
+  assert.equal(round.habits.length, 2)
+  assert.equal(round.settings.customStreams.length, 2)
+  const again = Model.addTask(round, null, 'Third task', T0)
+  const third = again.tasks.map(x => x.id)
+  assert.equal(new Set(third).size, third.length)
+})
+
 test('segment normalization rejects overlaps, inverted and future ranges', () => {
   const raw = {
     version: 2, settings: {}, commitment: {}, dndHold: {}, tasks: [], habits: [], days: {}, sessions: [],
@@ -768,6 +794,27 @@ test('segment normalization rejects overlaps, inverted and future ranges', () =>
   }
 })
 
+test('segments never credit time in the future', () => {
+  const raw = {
+    version: 2, settings: {}, commitment: {}, dndHold: {}, tasks: [], habits: [], days: {}, sessions: [],
+    ui: {},
+    session: {
+      mode: 'study', phase: 'focus', status: 'paused', preset: 'classic', totalSec: 0,
+      segments: [
+        { startMs: T0 - 5000, endMs: T0 + 3600000 },
+        { startMs: T0, endMs: 0 }
+      ]
+    }
+  }
+  const s = Model.normalizeState(raw, T0)
+  assert.equal(Model.elapsedSeconds(s.session, T0), 5)
+  assert.equal(Model.liveTodaySeconds(s, T0), 5)
+  for (const seg of s.session.segments) {
+    if (seg.endMs > 0) assert.ok(seg.endMs <= T0)
+    assert.ok(seg.startMs <= T0)
+  }
+})
+
 test('v1 migration anchors overdue running timers to their due time and repairs malformed todayKey', () => {
   const due = new Date(2026, 11, 16, 23, 25, 0).getTime()
   const wake = new Date(2026, 11, 17, 8, 0, 0).getTime()
@@ -786,6 +833,88 @@ test('YouTube validation accepts uppercase schemes and fragments', () => {
   assert.equal(Model.sanitizeYouTubeUrl('HTTPS://YOUTUBE.COM/watch?v=jfKfPfyJRdk#t=30'), 'https://www.youtube.com/watch?v=jfKfPfyJRdk')
   assert.equal(Model.sanitizeYouTubeUrl('HTTP://youtu.be/jfKfPfyJRdk?t=5'), 'https://www.youtube.com/watch?v=jfKfPfyJRdk')
   assert.equal(Model.sanitizeYouTubeUrl('ftp://youtube.com/watch?v=jfKfPfyJRdk'), '')
+})
+
+test('text truncation never splits UTF-16 surrogate pairs or writes unreadable state', () => {
+  const s = Model.setTask(Model.defaultState(T0), 'a'.repeat(199) + '😀', T0)
+  assert.equal(s.session.task, 'a'.repeat(199))
+  assert.doesNotMatch(s.session.task, /[\uD800-\uDFFF]/)
+  const round = Model.normalizeState(JSON.parse(JSON.stringify(s)), T0)
+  assert.equal(round.session.task, s.session.task)
+  const keep = Model.setTask(Model.defaultState(T0), 'a'.repeat(198) + '😀', T0)
+  assert.equal(keep.session.task, 'a'.repeat(198) + '😀')
+  assert.ok(Model.utf8ByteLength('a😀é') === 7)
+})
+
+test('normalized habit history keeps the newest dates and state stays within the 1 MiB budget', () => {
+  const done = []
+  let cursor = new Date(2015, 0, 1, 12, 0, 0)
+  for (let i = 0; i < 4001; i++) {
+    const y = cursor.getFullYear()
+    const m = String(cursor.getMonth() + 1).padStart(2, '0')
+    const d = String(cursor.getDate()).padStart(2, '0')
+    done.push(`${y}-${m}-${d}`)
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  const newest = done[done.length - 1]
+  const one = Model.normalizeState({ version: 2, habits: [{ id: 'h1', name: 'Read', done }] }, T0)
+  assert.equal(one.habits[0].done.length, 4000)
+  assert.equal(one.habits[0].done[one.habits[0].done.length - 1], newest)
+  assert.equal(one.habits[0].done[0], done[1])
+
+  const habits = []
+  for (let i = 0; i < 25; i++) habits.push({ id: 'h' + i, name: 'Habit ' + i, done: done.slice() })
+  const big = Model.normalizeState({ version: 2, habits }, T0)
+  assert.ok(Model.utf8ByteLength(JSON.stringify(big)) <= 1000000)
+  assert.equal(big.habits.length, 25)
+  for (const h of big.habits) {
+    assert.ok(h.done.length < 4000)
+    if (h.done.length > 0) assert.equal(h.done[h.done.length - 1], newest)
+  }
+})
+
+test('blocked hidden windows persist safely through state normalization', () => {
+  let s = Model.setBlockedHidden(Model.defaultState(T0), { '0xABC': 'special:qconsole' }, T0)
+  assert.equal(s.blockedHidden['0xabc'], 'special:qconsole')
+  const h = Model.normalizeState(JSON.parse(JSON.stringify(s)), T0)
+  assert.equal(h.blockedHidden['0xabc'], 'special:qconsole')
+  assert.equal(Object.keys(Model.normalizeState({ blockedHidden: { 'zz': '1', '0x1': 'special:ok', '0x2': 'bad workspace!' } }, T0).blockedHidden).join(','), '0x1')
+  const cleared = Model.setBlockedHidden(h, {}, T0)
+  assert.deepEqual(Object.keys(cleared.blockedHidden), [])
+})
+
+test('v1 migration aligns settings.mode, commitment rejects paused, skip credits due and blocked removal normalizes', () => {
+  const v1 = Model.normalizeState({ version: 1, preset: 'classic', phase: 'focus', status: 'idle' }, T0)
+  assert.equal(v1.session.mode, 'pomodoro')
+  assert.equal(v1.settings.mode, 'pomodoro')
+
+  let p = Model.pause(Model.start(Model.setMode(Model.defaultState(T0), 'pomodoro', T0), T0), T0 + 10000)
+  p = Model.setCommitment(p, true, T0 + 11000)
+  assert.equal(p.commitment.active, false)
+
+  const armed = Model.setCommitment(pomodoroState(), true, T0)
+  assert.equal(armed.commitment.active, true)
+  assert.equal(Model.setCommitment(armed, false, T0).commitment.active, false)
+
+  const due = Model.start(pomodoroState(), T0)
+  const skipped = Model.skip(due, T0 + 1500000)
+  assert.equal(skipped.session.phase, 'short')
+  assert.equal(skipped.session.status, 'idle')
+  assert.equal(skipped.completedSessions, 1)
+  assert.equal(skipped.sessions.length, 1)
+  assert.equal(skipped.days['2026-12-16'].focusSec, 1500)
+
+  let s = Model.addBlockedApp(Model.defaultState(T0), '  Firefox  ', T0)
+  s = Model.removeBlockedApp(s, ' firefox ', T0)
+  assert.deepEqual(Array.from(s.settings.blockedApps), [])
+  s = Model.addBlockedDomain(s, 'Reddit.com', T0)
+  s = Model.removeBlockedDomain(s, '  REDDIT.com ', T0)
+  assert.deepEqual(Array.from(s.settings.blockedDomains), [])
+
+  const far = Model.monthCalendar(Model.defaultState(T0), 1969, 12, T0)
+  assert.equal(far.year, 1969)
+  assert.equal(far.month, 12)
+  assert.equal(Model.yearMonths(Model.defaultState(T0), 2126, T0).year, 2126)
 })
 
 test('completePhase refuses to complete a timer before it is due', () => {

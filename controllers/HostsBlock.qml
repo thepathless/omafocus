@@ -23,6 +23,7 @@ Item {
   property string statusText: ""
   property string currentKey: ""
   property bool currentWant: false
+  property int retrySteps: 0
 
   readonly property string marker: "# >>> thepathless.omafocus >>>"
   readonly property var helperEnv: ({ "HOME": Quickshell.env("HOME") || "" })
@@ -47,6 +48,11 @@ Item {
     var key = want ? ("set:" + domains.join(",")) : "clear"
     root.currentWant = want
     root.currentKey = key
+    if (root.failedKey && root.failedKey !== key) {
+      root.failedKey = ""
+      root.retrySteps = 0
+      retryTimer.stop()
+    }
     if (!force && root.failedKey === key) return
     if (want) {
       if (!root.installed) {
@@ -132,12 +138,15 @@ Item {
         root.markerPresent = helperProc.exitIsSet
         root.appliedKey = helperProc.exitIsSet ? helperProc.exitKey : ""
         root.failedKey = ""
+        root.retrySteps = 0
+        retryTimer.stop()
         root.lastError = ""
         root.statusText = root.installed ? "ready" : "setup-needed"
       } else {
         root.lastError = helperProc.errLine.length > 0 ? root.cleanError(helperProc.errLine) : "helper-failed"
         root.failedKey = helperProc.exitKey
         root.statusText = "error"
+        root.scheduleRetry()
       }
       helperProc.errLine = ""
       root.reconcile(false)
@@ -151,11 +160,33 @@ Item {
     root.reconcile(true)
   }
 
+  function scheduleRetry() {
+    root.retrySteps = Math.min(4, root.retrySteps + 1)
+    retryTimer.interval = Math.min(60000, 5000 * Math.pow(2, root.retrySteps - 1))
+    retryTimer.restart()
+  }
+
+  Timer {
+    id: retryTimer
+    interval: 5000
+    repeat: false
+    onTriggered: {
+      if (root.busy) {
+        retryTimer.restart()
+        return
+      }
+      root.failedKey = ""
+      root.reconcile(false)
+    }
+  }
+
   function refreshStatus() {
     if (testProc.running || grepProc.running) return
     root.checkedInstalled = false
     root.checkedMarker = false
     root.failedKey = ""
+    root.retrySteps = 0
+    retryTimer.stop()
     root.lastError = ""
     testProc.running = true
     grepProc.running = true

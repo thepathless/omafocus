@@ -146,6 +146,31 @@ class StateHelperTest(unittest.TestCase):
         self.assertTrue(result.stderr)
         self.assertEqual(victim.read_bytes(), b'{"victim":true}')
 
+    def test_rejects_nonfinite_numbers_and_empty_state(self):
+        result = self.run_helper("write", data=b'{"version":2,"bad":1e400}\n')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
+        self.assertFalse((self.xdg / "omafocus" / "state.json").exists())
+
+        result = self.run_helper("write", data=b'{"version":2,"bad":"\\ud83d"}\n')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
+
+        state_file = self.xdg / "omafocus" / "state.json"
+        self.assertEqual(self.run_helper("write", data=b'{"keep":1}\n').returncode, 0)
+        self.assertEqual(state_file.read_bytes(), b'{"keep":1}')
+        state_file.write_bytes(b'{"bad":1e400}\n')
+        result = self.run_helper("read")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(state_file.read_bytes(), b'{"bad":1e400}\n')
+
+        state_file.write_bytes(b"")
+        result = self.run_helper("read")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
+        state_file.write_bytes(b'{"keep":1}')
+
     def test_symlink_state_dir_is_rejected(self):
         target = self.tmp / "target"
         target.mkdir(mode=0o700)

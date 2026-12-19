@@ -101,18 +101,24 @@ working without either.
   start / `F11` stop keys and your existing global Omarchy dictation binds,
   drive the configured Omarchy dictation backend (`omarchy-dictation`, Hex on
   this machine) without hardcoding Hex; the transcript lands in the focused
-  editor and autosaves. After a saved non-empty entry, a bounded background
-  process runs `opencode run --agent plan --model
-  opencode/deepseek-v4.1-flash-free --format json --archived` with a 90 s
-  timeout and validated JSON output. It extracts NEET PG / GT scores, weak
+  editor and autosaves. Only a saved non-empty entry (or an explicit Analyze
+  now / Retry) queues analysis; merely opening or re-reading an entry sends
+  nothing. A bounded background process runs `opencode --standalone run
+  --agent omafocus-journal --model opencode/deepseek-v4.1-flash-free
+  --format json --archived` with the prompt on stdin, a private empty working
+  directory, an injected agent config that denies all tools, a 90 s timeout
+  and validated JSON output. Multiple saved dates wait in a queue; unchanged
+  content hashes skip the model. It extracts NEET PG / GT scores, weak
   subjects, study hours, questions done, to-dos, mood, personal life,
   relationships, summary and reusable tags; derived analysis is kept under
   `~/Documents/Journal/.omafocus/analysis/` and a cumulative profile
   synthesizes tags, weak subjects, totals, scores, notes and recent personal
   context over time. OpenCode offline/missing never blocks saving: the editor
-  shows the error and keeps an **Analyze now / Retry** action. The model id can
-  be overridden with `OMAFOCUS_OPENCODE_MODEL` or helper `--model`; the binary
-  with `OMAFOCUS_OPENCODE_BIN` (default `/usr/bin/opencode`).
+  shows the error (including provider error messages) and keeps an **Analyze
+  now / Retry** action. The model id can be overridden with
+  `OMAFOCUS_OPENCODE_MODEL` (the panel shows the resolved model id) or helper
+  `--model`; the binary with `OMAFOCUS_OPENCODE_BIN` (default
+  `/usr/bin/opencode`).
 - **Editable tasks and habits** - tasks and habits can be renamed inline with
   Edit / Save / Cancel (Enter saves, Esc cancels) as well as added, completed
   and deleted. Tasks stay nested; `S` on a selected task starts a new subtask

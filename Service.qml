@@ -32,6 +32,7 @@ Item {
   property string pendingWrite: ""
   property string writeError: ""
   property bool writerTimedOut: false
+  property var writeCallbacks: []
   property bool alive: true
 
   readonly property string helperEnvHome: Quickshell.env("HOME") || ""
@@ -63,7 +64,8 @@ Item {
   readonly property int remainingSec: Model.remainingSeconds(state.session, nowMs)
   readonly property int todayFocusSec: Model.liveTodaySeconds(state, nowMs)
   readonly property int displaySec: state.session.mode === "study" ? todayFocusSec : remainingSec
-  readonly property bool audioActive: ready && state.settings.soundEnabled === true && root.audioStarted
+  readonly property bool audioActive: ready && state.settings.soundEnabled === true
+    && root.audioStarted && Number(state.settings.masterVolume) > 0
   readonly property var appearance: state.settings && state.settings.appearance ? state.settings.appearance : Model.defaultAppearance()
   readonly property bool liquidGlass: root.appearance.theme === "liquid-glass"
   readonly property bool lightMode: {
@@ -114,7 +116,26 @@ Item {
   readonly property color placeholderColor: root.liquidGlass
     ? root.alphaColor(root.themeForeground, 0.42)
     : Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.42)
-  readonly property color selectionTextColor: root.liquidGlass ? root.glassColor("panel") : Commons.Color.background
+  function linearChannel(value) {
+    var v = Math.max(0, Math.min(1, Number(value) || 0))
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+  }
+  function contrastText(color) {
+    if (!color) return Commons.Color.foreground
+    var lum = 0.2126 * root.linearChannel(color.r)
+      + 0.7152 * root.linearChannel(color.g)
+      + 0.0722 * root.linearChannel(color.b)
+    return lum > 0.179 ? Qt.rgba(0, 0, 0, 1) : Qt.rgba(1, 1, 1, 1)
+  }
+  function contrastTextOn(bg, fg, alpha) {
+    var a = Math.max(0, Math.min(1, Number(alpha) || 0))
+    var b = bg || root.themeBackground
+    var f = fg || root.accentColor
+    var mix = function(x, y) { return Math.max(0, Math.min(1, x * (1 - a) + y * a)) }
+    return root.contrastText(Qt.rgba(mix(b.r, f.r), mix(b.g, f.g), mix(b.b, f.b), 1))
+  }
+  readonly property color accentTextColor: root.contrastText(root.accentColor)
+  readonly property color selectionTextColor: root.accentTextColor
   readonly property color glassRim: root.liquidGlass ? root.glassColor("rim", root.glassPalette.rimAlpha) : root.panelBorder
   readonly property color glassBase: root.liquidGlass ? root.glassColor("base") : Commons.Color.background
   readonly property string uiFontFamily: root.liquidGlass ? Theme.fontFamily("liquid-glass") : Style.font.family
@@ -224,7 +245,8 @@ Item {
     }
     onExited: function(code) {
       writerWatchdog.stop()
-      if (code === 0) {
+      var ok = code === 0
+      if (ok) {
         root.saveError = ""
       } else if (root.writerTimedOut) {
         root.saveError = strings.t("error.saveTimeout")
@@ -237,7 +259,10 @@ Item {
       if (root.writeQueued) {
         root.writeQueued = false
         root.queueWrite()
+        if (!stateWriter.running) root.finishWriteCallbacks(false)
+        return
       }
+      root.finishWriteCallbacks(ok)
     }
   }
 
@@ -346,11 +371,23 @@ Item {
     }
   }
 
+  function finishWriteCallbacks(ok) {
+    if (!root.writeCallbacks || root.writeCallbacks.length === 0) return
+    var callbacks = root.writeCallbacks
+    root.writeCallbacks = []
+    for (var i = 0; i < callbacks.length; i++) {
+      try { callbacks[i](ok === true) } catch (error) {
+        console.warn("OmaFocus: write callback failed: " + String(error).slice(0, 120))
+      }
+    }
+  }
+
   function queueWrite() {
     if (!root.ready || !root.storageHealthy || !root.alive) return
     var line = JSON.stringify(root.state) + "\n"
-    if (line.length > 1048576) {
+    if (Model.utf8ByteLength(line) > 1048576) {
       root.saveError = strings.t("error.stateTooLarge")
+      root.finishWriteCallbacks(false)
       return
     }
     root.pendingWrite = line
@@ -516,8 +553,11 @@ Item {
   function setBreakOverlay(value) { commit(Model.setBreakOverlay(root.state, value, Date.now()), true) }
   function setNotify(value) { commit(Model.setNotify(root.state, value, Date.now()), true) }
   function setSoundEnabled(value) {
-    root.audioStarted = value === true
-    commit(Model.setSoundEnabled(root.state, value, Date.now()), true)
+    var enabled = value === true
+    root.audioStarted = enabled
+    var next = Model.setSoundEnabled(root.state, enabled, Date.now())
+    if (enabled && Number(next.settings.masterVolume) <= 0) next = Model.setMasterVolume(next, 60, Date.now())
+    commit(next, true)
   }
   function setAutoStartAudio(value) {
     commit(Model.setAutoStartAudio(root.state, value, Date.now()), true)
@@ -528,17 +568,23 @@ Item {
   function setSoundVolume(id, value) {
     var key = String(id === undefined || id === null ? "" : id).toLowerCase()
     if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(key)) return
+    var known = Model.SOUND_IDS.indexOf(key) !== -1
+    var streams = root.state.settings.customStreams || []
+    for (var i = 0; !known && i < streams.length; i++) known = streams[i].id === key
+    if (!known) return
     var next = root.state
-    if (value > 0) {
+    var vol = Number(value) || 0
+    if (vol > 0) {
       root.audioStarted = true
       if (!next.settings.soundEnabled) next = Model.setSoundEnabled(next, true, Date.now())
+      if (Number(next.settings.masterVolume) <= 0) next = Model.setMasterVolume(next, 60, Date.now())
     }
-    next = Model.setSoundVolume(next, key, value, Date.now())
+    next = Model.setSoundVolume(next, key, vol, Date.now())
     commit(next, false)
   }
   function toggleSound(id) {
     var vol = root.state.settings.sounds[id] || 0
-    if (vol > 0 && root.audioStarted && root.state.settings.soundEnabled) {
+    if (vol > 0 && root.audioActive) {
       root.setSoundVolume(id, 0)
     } else {
       root.setSoundVolume(id, vol > 0 ? vol : 60)
@@ -604,6 +650,12 @@ Item {
     commit(Model.setSiteBlock(root.state, value, Date.now()), true)
     hosts.reconcile()
   }
+  function setBlockedHidden(hidden) {
+    if (!root.ready) return
+    var next = Model.setBlockedHidden(root.state, hidden, Date.now())
+    if (JSON.stringify(next) === JSON.stringify(root.state)) return
+    commit(next, true)
+  }
   function setView(view) {
     if (!root.ready) return
     var next = Model.setView(root.state, view, Date.now())
@@ -625,7 +677,7 @@ Item {
     var trimmed = String(text || "").trim()
     if (trimmed === "") return
     var next = Model.addTask(root.state, parentId || null, trimmed, Date.now())
-    if (next !== root.state) commit(next, true)
+    if (JSON.stringify(next) !== JSON.stringify(root.state)) commit(next, true)
   }
   function addSubtask(parentId, text) { root.addTask(parentId, text) }
   function toggleTask(id) { if (ready) commit(Model.toggleTask(root.state, id, Date.now()), true) }
@@ -634,7 +686,7 @@ Item {
   function renameTask(id, text) {
     if (!ready) return
     var next = Model.renameTask(root.state, id, text, Date.now())
-    if (next !== root.state) commit(next, true)
+    if (JSON.stringify(next) !== JSON.stringify(root.state)) commit(next, true)
   }
 
   function addHabit(name) {
@@ -642,14 +694,14 @@ Item {
     var trimmed = String(name || "").trim()
     if (trimmed === "") return
     var next = Model.addHabit(root.state, trimmed, Date.now())
-    if (next !== root.state) commit(next, true)
+    if (JSON.stringify(next) !== JSON.stringify(root.state)) commit(next, true)
   }
   function toggleHabit(id) { if (ready) commit(Model.toggleHabit(root.state, id, Date.now()), true) }
   function deleteHabit(id) { if (ready) commit(Model.deleteHabit(root.state, id, Date.now()), true) }
   function renameHabit(id, name) {
     if (!ready) return
     var next = Model.renameHabit(root.state, id, name, Date.now())
-    if (next !== root.state) commit(next, true)
+    if (JSON.stringify(next) !== JSON.stringify(root.state)) commit(next, true)
   }
 
   function setViewForOverlay(open, view) {
@@ -699,14 +751,22 @@ Item {
   function noteDndBefore(value) {
     if (!root.ready || !root.committed) return
     var next = Model.setCommitmentPreDnd(root.state, value, Date.now())
-    if (next !== root.state) commit(next, true)
+    if (JSON.stringify(next) !== JSON.stringify(root.state)) commit(next, true)
   }
 
-  function noteDndHold(before) {
-    if (!root.ready) return
+  function noteDndHold(before, callback) {
+    if (!root.ready) {
+      if (typeof callback === "function") callback(false)
+      return
+    }
     var next = Model.setDndHold(root.state, true, before === true, Date.now())
-    if (!next.dndHold.active) return
+    if (!next.dndHold.active) {
+      if (typeof callback === "function") callback(false)
+      return
+    }
+    if (typeof callback === "function") root.writeCallbacks.push(callback)
     commit(next, true)
+    if (!stateWriter.running) root.finishWriteCallbacks(false)
   }
 
   function clearDndHold() {

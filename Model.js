@@ -13,6 +13,41 @@ var PRESETS = {
 var PHASES = ["focus", "short", "long"]
 var STATUSES = ["idle", "running", "paused"]
 var MODES = ["pomodoro", "study"]
+var MAX_STATE_BYTES = 1000000
+
+function enforceStateBudget(state) {
+  function over() { return utf8ByteLength(JSON.stringify(state)) > MAX_STATE_BYTES }
+  if (!over()) return state
+  var habitCaps = [1000, 365, 90, 0]
+  for (var i = 0; i < habitCaps.length; i++) {
+    var keep = habitCaps[i]
+    for (var h = 0; h < state.habits.length; h++) {
+      var done = state.habits[h].done
+      if (done.length > keep) state.habits[h].done = keep > 0 ? done.slice(done.length - keep) : []
+    }
+    if (!over()) return state
+  }
+  var dayCaps = [2000, 1000, 365, 90]
+  for (var j = 0; j < dayCaps.length; j++) {
+    var keys = Object.keys(state.days).sort()
+    var keepDays = dayCaps[j]
+    if (keys.length > keepDays) {
+      var nextDays = {}
+      for (var k = Math.max(0, keys.length - keepDays); k < keys.length; k++) nextDays[keys[k]] = state.days[keys[k]]
+      state.days = nextDays
+    }
+    if (!over()) return state
+  }
+  var sessionCaps = [1000, 500, 200, 50]
+  for (var n = 0; n < sessionCaps.length; n++) {
+    if (state.sessions.length > sessionCaps[n]) state.sessions = state.sessions.slice(state.sessions.length - sessionCaps[n])
+    if (!over()) return state
+  }
+  if (over()) state.sessions = []
+  if (over()) state.days = {}
+  return state
+}
+
 var VIEWS = ["timer", "stats", "tasks", "habits", "sounds", "settings", "journal"]
 var SOUND_IDS = ["rain", "thunderstorm", "ocean", "stream", "forest", "birds", "wind", "summer-night", "chimes", "fireplace", "cafe", "boat", "piano", "guitar", "lofi-study", "lofi-night"]
 var ACCENT_ROLES = ["theme", "warning", "urgent", "custom"]
@@ -31,6 +66,8 @@ var MAX_NEXT_ID = 9007199254740990
 var MAX_LABEL = 120
 var MAX_DOMAINS = 200
 var MAX_APPS = 200
+var MAX_BLOCKED_HIDDEN = 200
+var WORKSPACE_RE = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,63}$/
 var MAX_CUSTOM_STREAMS = 8
 var JOURNAL_MODEL = "opencode/deepseek-v4.1-flash-free"
 var MAX_JOURNAL_CHARS = 200000
@@ -109,9 +146,36 @@ function stripControls(value) {
     .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, " ")
 }
 
+function sliceSafe(value, maxLen) {
+  var s = String(value === undefined || value === null ? "" : value)
+  if (!(maxLen > 0) || s.length <= maxLen) return s
+  var end = maxLen
+  var code = s.charCodeAt(end - 1)
+  if (code >= 0xD800 && code <= 0xDBFF) end--
+  return s.slice(0, end)
+}
+
+function utf8ByteLength(value) {
+  var s = String(value === undefined || value === null ? "" : value)
+  var bytes = 0
+  for (var i = 0; i < s.length; i++) {
+    var code = s.charCodeAt(i)
+    if (code < 0x80) bytes += 1
+    else if (code < 0x800) bytes += 2
+    else if (code >= 0xD800 && code <= 0xDBFF && i + 1 < s.length) {
+      var low = s.charCodeAt(i + 1)
+      if (low >= 0xDC00 && low <= 0xDFFF) {
+        bytes += 4
+        i++
+      } else bytes += 3
+    } else bytes += 3
+  }
+  return bytes
+}
+
 function sanitizeText(value, maxLen) {
   var out = stripControls(value).replace(/\s+/g, " ").trim()
-  return maxLen > 0 ? out.slice(0, maxLen) : out
+  return maxLen > 0 ? sliceSafe(out, maxLen) : out
 }
 
 function plain(value, maxLen) {
@@ -233,6 +297,7 @@ function defaultState(now) {
     settings: settings,
     session: defaultSession(now, settings),
     commitment: defaultCommitment(),
+    blockedHidden: {},
     dndHold: { active: false, before: false },
     tasks: [],
     habits: [],
@@ -251,8 +316,8 @@ function normalizeSegments(raw, now) {
     if (!seg || typeof seg !== "object") continue
     var start = Math.floor(safeNumber(seg.startMs, 0))
     var end = Math.floor(safeNumber(seg.endMs, 0))
-    if (start <= 0 || start > stamp + 86400000) continue
-    if (end > stamp + 86400000) end = Math.floor(stamp)
+    if (start <= 0 || start > stamp) continue
+    if (end > stamp) end = Math.floor(stamp)
     if (end > 0 && end < start) continue
     items.push({ startMs: start, endMs: end > 0 ? end : 0 })
   }
@@ -593,7 +658,7 @@ function normalizeHabits(raw) {
     var dates = []
     var dateSeen = {}
     if (Array.isArray(item.done)) {
-      for (var j = 0; j < item.done.length && dates.length < MAX_HABIT_DATES; j++) {
+      for (var j = 0; j < item.done.length; j++) {
         var d = String(item.done[j] || "")
         if (!DATE_RE.test(d) || !dateFromKey(d) || dateSeen[d]) continue
         dateSeen[d] = true
@@ -601,6 +666,7 @@ function normalizeHabits(raw) {
       }
     }
     dates.sort()
+    if (dates.length > MAX_HABIT_DATES) dates = dates.slice(dates.length - MAX_HABIT_DATES)
     out.push({ id: id, name: name, done: dates })
   }
   return out
@@ -615,6 +681,20 @@ function normalizeUi(raw) {
     monthOffset: safeInt(r.monthOffset, 0, -1200, 1200),
     fullscreen: r.fullscreen === true
   }
+}
+
+function normalizeBlockedHidden(raw) {
+  var out = {}
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out
+  var keys = Object.keys(raw)
+  for (var i = 0; i < keys.length && Object.keys(out).length < MAX_BLOCKED_HIDDEN; i++) {
+    var address = normalizeHexAddress(keys[i])
+    if (!address) continue
+    var ws = String(raw[keys[i]] === undefined || raw[keys[i]] === null ? "" : raw[keys[i]]).trim()
+    if (!WORKSPACE_RE.test(ws)) continue
+    out[address] = ws
+  }
+  return out
 }
 
 function normalizeDndHold(raw) {
@@ -654,6 +734,7 @@ function migrateV1(raw, now) {
   var preset = PRESETS[raw.preset] ? raw.preset : "classic"
   base.settings.preset = preset
   base.settings.autoStart = raw.autoStart === true
+  base.settings.mode = "pomodoro"
   base.completedSessions = safeInt(raw.completedSessions, 0, 0, 1000000)
   var phase = PHASES.indexOf(raw.phase) !== -1 ? raw.phase : "focus"
   var totalSec = clamp(safeInt(raw.totalSec, phaseDurationFor({ preset: preset }, phase), 1, 86400), 1, 86400)
@@ -739,6 +820,7 @@ function normalizeState(raw, now) {
     settings: settings,
     session: session,
     commitment: normalizeCommitment(raw.commitment, session, stamp),
+    blockedHidden: normalizeBlockedHidden(raw.blockedHidden),
     dndHold: normalizeDndHold(raw.dndHold),
     tasks: normalizeTasks(raw.tasks),
     habits: normalizeHabits(raw.habits),
@@ -750,9 +832,10 @@ function normalizeState(raw, now) {
   var maxGenerated = maxGeneratedNumber(out)
   if (maxGenerated >= out.nextId && maxGenerated < MAX_NEXT_ID) out.nextId = maxGenerated + 1
   if (out.nextId < 1) out.nextId = 1
-  // Keep session.mode/stage consistent with settings defaults.
+  // Keep session/settings mode and preset consistent with persisted state.
   out.session.preset = PRESETS[out.session.preset] ? out.session.preset : out.settings.preset
-  return out
+  out.settings.mode = out.session.mode
+  return enforceStateBudget(out)
 }
 
 // ---- Time and session timing -------------------------------------------------
@@ -891,6 +974,7 @@ function reset(state, now) {
 function skip(state, now) {
   var current = normalizeState(state, now)
   if (current.commitment.active) return current
+  if (current.session.status === "running" && isDue(current, now)) return completePhase(current, now)
   var next = clone(current)
   next.session.segments = []
   next.session.status = "idle"
@@ -955,6 +1039,7 @@ function setCommitment(state, enabled, now) {
   if (enabled === true) {
     if (current.commitment.active) return current
     if (current.session.phase !== "focus") return current
+    if (current.session.status !== "idle" && current.session.status !== "running") return current
     var next = clone(current)
     var stamp = toMs(now)
     var started = current.session.status !== "idle"
@@ -1005,9 +1090,50 @@ function setDndHold(state, active, before, now) {
 
 // ---- Sessions, day credit and stats helpers --------------------------------
 
+function idInCollection(state, prefix, id) {
+  function includesId(list) {
+    if (!Array.isArray(list)) return false
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === id) return true
+    }
+    return false
+  }
+  if (prefix === "t") {
+    function walk(list) {
+      if (!Array.isArray(list)) return false
+      for (var i = 0; i < list.length; i++) {
+        if (!list[i]) continue
+        if (list[i].id === id) return true
+        if (walk(list[i].children)) return true
+      }
+      return false
+    }
+    return walk(state.tasks)
+  }
+  if (prefix === "h") return includesId(state.habits)
+  if (prefix === "s") return includesId(state.sessions)
+  if (prefix === "yt") return includesId(state.settings && state.settings.customStreams)
+  return false
+}
+
 function allocateId(state, prefix) {
-  var id = String(prefix || "x") + String(state.nextId || 1)
-  state.nextId = Math.max(1, Math.floor(Number(state.nextId) || 1)) + 1
+  var base = String(prefix || "x")
+  var n = safeInt(state.nextId, 1, 1, MAX_NEXT_ID)
+  var id = base + String(n)
+  if (idInCollection(state, base, id)) {
+    while (n < MAX_NEXT_ID) {
+      n++
+      id = base + String(n)
+      if (!idInCollection(state, base, id)) break
+    }
+    if (idInCollection(state, base, id)) {
+      var k = 1
+      do { id = base + "-max-" + String(k); k++ } while (idInCollection(state, base, id))
+      state.nextId = MAX_NEXT_ID
+      return id
+    }
+  }
+  state.nextId = n < MAX_NEXT_ID ? n + 1 : MAX_NEXT_ID
   return id
 }
 
@@ -1298,7 +1424,7 @@ function weekDays(state, now) {
 }
 
 function monthCalendar(state, year, month, now) {
-  var y = safeInt(year, new Date(toMs(now)).getFullYear(), 1970, 2100)
+  var y = safeInt(year, new Date(toMs(now)).getFullYear(), 1900, 2200)
   var m = safeInt(month, 1, 1, 12)
   if (m < 1) m = 1
   if (m > 12) m = 12
@@ -1319,7 +1445,7 @@ function monthCalendar(state, year, month, now) {
 }
 
 function yearMonths(state, year, now) {
-  var y = safeInt(year, new Date(toMs(now)).getFullYear(), 1970, 2100)
+  var y = safeInt(year, new Date(toMs(now)).getFullYear(), 1900, 2200)
   var months = []
   var total = 0
   for (var m = 1; m <= 12; m++) {
@@ -1732,7 +1858,8 @@ function addBlockedApp(state, appClass, now) {
 }
 function removeBlockedApp(state, appClass, now) {
   var next = normalizeState(state, now)
-  var key = String(appClass || "").toLowerCase()
+  var key = String(sanitizeApp(appClass) || "").toLowerCase()
+  if (!key) return next
   next.settings.blockedApps = next.settings.blockedApps.filter(function (item) { return item.toLowerCase() !== key })
   return next
 }
@@ -1750,8 +1877,14 @@ function addBlockedDomain(state, domain, now) {
 }
 function removeBlockedDomain(state, domain, now) {
   var next = normalizeState(state, now)
-  var key = String(domain || "").toLowerCase()
+  var key = sanitizeDomain(domain)
+  if (!key) return next
   next.settings.blockedDomains = next.settings.blockedDomains.filter(function (item) { return item !== key })
+  return next
+}
+function setBlockedHidden(state, hidden, now) {
+  var next = normalizeState(state, now)
+  next.blockedHidden = normalizeBlockedHidden(hidden)
   return next
 }
 function setSiteBlock(state, value, now) {

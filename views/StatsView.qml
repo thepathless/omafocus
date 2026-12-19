@@ -13,10 +13,19 @@ Item {
   readonly property color urgentColor: service && service.urgentColor ? service.urgentColor : Commons.Color.urgent
   readonly property color warningColor: service && service.warningColor ? service.warningColor : Commons.Color.warning
   readonly property color selectionTextColor: service && service.selectionTextColor ? service.selectionTextColor : Commons.Color.background
+  readonly property color accentTextColor: service && service.accentTextColor ? service.accentTextColor : view.foreground
   readonly property string uiFont: service && service.uiFontFamily ? service.uiFontFamily : Style.font.family
 
   readonly property var state: service && service.state ? service.state : Model.defaultState(Date.now())
   readonly property double nowMs: service ? service.nowMs : Date.now()
+  readonly property int dayResetMin: state.settings ? (state.settings.dayResetMin || 0) : 0
+  // Day-granularity stamp keeps derived stats and delegates stable across timer ticks.
+  readonly property string todayKey: Model.dateKey(nowMs, dayResetMin)
+  readonly property double dayStamp: {
+    var parts = todayKey.split("-")
+    var base = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 1, 0, 0, 0).getTime()
+    return isFinite(base) ? base + dayResetMin * 60000 : nowMs
+  }
   readonly property string tab: state.ui.statsTab
   readonly property int goalSec: state.settings.dailyGoalSec
   readonly property color accentColor: service && service.accentColor ? service.accentColor : Commons.Color.accent
@@ -27,10 +36,10 @@ Item {
 
   property var strings: Commons.Translations { directory: Qt.resolvedUrl("../i18n") }
 
-  readonly property var today: Model.todayTotals(state, nowMs)
+  readonly property var today: Model.todayTotals(state, dayStamp)
   readonly property int todayLive: Model.liveTodaySeconds(state, nowMs)
-  readonly property int streakDays: Model.streak(state, nowMs)
-  readonly property var weekData: Model.weekDays(state, nowMs)
+  readonly property int streakDays: Model.streak(state, dayStamp)
+  readonly property var weekData: Model.weekDays(state, dayStamp)
   readonly property int weekTotal: {
     var total = 0
     for (var i = 0; i < weekData.length; i++) total += weekData[i].secs
@@ -59,13 +68,13 @@ Item {
     return best
   }
   readonly property var monthInfo: {
-    var d = Model.logicalDate(state, nowMs)
+    var d = Model.logicalDate(state, dayStamp)
     var totalMonths = (d.getFullYear() * 12 + d.getMonth()) - (Number(state.ui.monthOffset) || 0)
     var year = Math.floor(totalMonths / 12)
     var month = totalMonths - year * 12 + 1
     return { year: year, month: month }
   }
-  readonly property var monthData: Model.monthCalendar(state, monthInfo.year, monthInfo.month, nowMs)
+  readonly property var monthData: Model.monthCalendar(state, monthInfo.year, monthInfo.month, dayStamp)
   readonly property var monthCells: {
     var data = monthData
     var cells = []
@@ -88,7 +97,7 @@ Item {
     for (var i = 0; i < monthData.days.length; i++) if (monthData.days[i].secs > best.secs) best = { secs: monthData.days[i].secs, key: monthData.days[i].date }
     return best
   }
-  readonly property var yearData: Model.yearMonths(state, Model.logicalDate(state, nowMs).getFullYear(), nowMs)
+  readonly property var yearData: Model.yearMonths(state, Model.logicalDate(state, dayStamp).getFullYear(), dayStamp)
   readonly property int yearMax: {
     var max = 1
     for (var i = 0; i < yearData.months.length; i++) if (yearData.months[i].secs > max) max = yearData.months[i].secs
@@ -116,8 +125,8 @@ Item {
   readonly property var tabs: ["day", "week", "month", "year"]
 
   property int selectedYearMonth: 0
-  onTabChanged: if (tab === "year") selectedYearMonth = Model.logicalDate(state, nowMs).getMonth()
-  Component.onCompleted: selectedYearMonth = Model.logicalDate(state, nowMs).getMonth()
+  onTabChanged: if (tab === "year") selectedYearMonth = Model.logicalDate(state, dayStamp).getMonth()
+  Component.onCompleted: selectedYearMonth = Model.logicalDate(state, dayStamp).getMonth()
   function setTab(next) { if (view.service) view.service.setStatsTab(next) }
   function shiftMonth(delta) { if (view.service) view.service.shiftMonth(delta) }
   function yearCells(monthObj) {
@@ -187,6 +196,15 @@ Item {
     if (!(secs > 0)) return "transparent"
     var ratio = view.goalSec > 0 ? Math.min(1, secs / view.goalSec) : 0.6
     return Qt.rgba(view.accentColor.r, view.accentColor.g, view.accentColor.b, 0.12 + ratio * 0.55)
+  }
+  function cellTextColor(secs) {
+    if (!(secs > 0)) return view.foreground
+    var ratio = view.goalSec > 0 ? Math.min(1, secs / view.goalSec) : 0.6
+    var alpha = 0.12 + ratio * 0.55
+    if (service && typeof service.contrastTextOn === "function") {
+      return service.contrastTextOn(service.themeBackground, view.accentColor, alpha)
+    }
+    return view.accentTextColor
   }
 
   Row {
@@ -289,7 +307,8 @@ Item {
               }
               Text {
                 textFormat: Text.PlainText
-                text: view.strings.t("stats.day.sessions").arg(view.today.sessions)
+                text: view.today.sessions === 1 ? view.strings.t("stats.day.sessionOne")
+                  : view.strings.t("stats.day.sessions").arg(view.today.sessions)
                 color: view.dimForeground
                 font.family: view.uiFont
                 font.pixelSize: Style.font.bodySmall
@@ -489,6 +508,7 @@ Item {
                         Text {
                           textFormat: Text.PlainText
                           text: view.sessionModeLabel(modelData.mode)
+                            + (modelData.status === "abandoned" ? " · " + view.sessionStatusLabel(modelData.status) : "")
                           color: modelData.status === "abandoned" ? view.urgentColor : view.dimForeground
                           font.family: view.uiFont
                           font.pixelSize: Style.font.caption
@@ -771,8 +791,25 @@ Item {
       anchors.fill: parent
       visible: view.tab === "month"
 
-      Column {
+      Flickable {
+        id: monthFlick
+        objectName: "statsMonthFlick"
         anchors.fill: parent
+        clip: true
+        contentWidth: width
+        contentHeight: monthColumn.implicitHeight
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        interactive: contentHeight > height
+
+        WheelScroll {
+          flickable: monthFlick
+          stepHeight: Style.space(90)
+        }
+
+      Column {
+        id: monthColumn
+        width: monthFlick.width
         spacing: Style.space(16)
 
         Item {
@@ -829,7 +866,7 @@ Item {
 
         Row {
           width: parent.width
-          height: parent.height - monthHeader.height - Style.space(16)
+          height: Math.max(Style.space(430), monthFlick.height - monthHeader.height - Style.space(16))
           spacing: Style.space(16)
 
           Rectangle {
@@ -899,7 +936,7 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         textFormat: Text.PlainText
                         text: modelData.blank ? "" : String(modelData.day)
-                        color: modelData.isToday ? view.foreground : (modelData.secs > 0 ? view.foreground : view.dimForeground)
+                        color: modelData.isToday ? view.cellTextColor(modelData.secs) : (modelData.secs > 0 ? view.cellTextColor(modelData.secs) : view.dimForeground)
                         font.family: view.uiFont
                         font.pixelSize: Style.font.bodySmall
                         font.bold: modelData.blank ? false : modelData.isToday === true
@@ -909,7 +946,7 @@ Item {
                         visible: !modelData.blank && modelData.secs > 0
                         textFormat: Text.PlainText
                         text: modelData.blank || !(modelData.secs > 0) ? "" : view.fmtClock(modelData.secs)
-                        color: view.foreground
+                        color: view.cellTextColor(modelData.secs)
                         font.family: view.uiFont
                         font.pixelSize: Style.font.caption
                         opacity: 0.85
@@ -1136,6 +1173,7 @@ Item {
           }
         }
       }
+      }
     }
 
     // ---- Year --------------------------------------------------------------
@@ -1143,8 +1181,25 @@ Item {
       anchors.fill: parent
       visible: view.tab === "year"
 
-      Column {
+      Flickable {
+        id: yearFlick
+        objectName: "statsYearFlick"
         anchors.fill: parent
+        clip: true
+        contentWidth: width
+        contentHeight: yearColumn.implicitHeight
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        interactive: contentHeight > height
+
+        WheelScroll {
+          flickable: yearFlick
+          stepHeight: Style.space(90)
+        }
+
+      Column {
+        id: yearColumn
+        width: yearFlick.width
         spacing: Style.space(16)
 
         Row {
@@ -1251,7 +1306,7 @@ Item {
         Item {
           id: yearArea
           width: parent.width
-          height: parent.height - yearCards.height - Style.space(16)
+          height: Math.max(Style.space(420), yearFlick.height - yearCards.height - Style.space(16))
           readonly property real gap: Style.space(12)
           readonly property real cellW: (width - gap * 3) / 4
           readonly property real cellH: (height - gap * 2) / 3
@@ -1354,7 +1409,7 @@ Item {
                             anchors.centerIn: parent
                             textFormat: Text.PlainText
                             text: modelData.blank ? "" : String(modelData.day)
-                            color: modelData.isToday ? view.foreground : (modelData.secs > 0 ? view.foreground : view.dimForeground)
+                            color: modelData.isToday ? view.cellTextColor(modelData.secs) : (modelData.secs > 0 ? view.cellTextColor(modelData.secs) : view.dimForeground)
                             font.family: view.uiFont
                             font.pixelSize: Math.max(6, Math.min(Style.font.caption, miniCal.ch * 0.62))
                             font.bold: modelData.isToday === true
@@ -1368,6 +1423,7 @@ Item {
             }
           }
         }
+      }
       }
     }
   }

@@ -20,19 +20,26 @@ Item {
   readonly property var state: service && service.state ? service.state : Model.defaultState(Date.now())
   readonly property double nowMs: service ? service.nowMs : Date.now()
   readonly property int dayResetMin: state.settings ? (state.settings.dayResetMin || 0) : 0
+  readonly property string todayKey: Model.dateKey(nowMs, dayResetMin)
+  // Stable per-day timestamp: keeps habitCards (and inline editing) from rebuilding on timer ticks.
+  readonly property double dayStamp: {
+    var parts = todayKey.split("-")
+    var base = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 1, 0, 0, 0).getTime()
+    return isFinite(base) ? base + dayResetMin * 60000 : nowMs
+  }
   readonly property var habits: state.habits || []
   readonly property var habitCards: {
     var out = []
     var list = state.habits || []
-    var today = Model.dateKey(nowMs, dayResetMin)
+    var today = todayKey
     for (var i = 0; i < list.length; i++) {
       var h = list[i]
-      var week = Model.habitWeek(h, nowMs, dayResetMin)
+      var week = Model.habitWeek(h, dayStamp, dayResetMin)
       var doneToday = false
       for (var k = 0; k < h.done.length; k++) if (h.done[k] === today) doneToday = true
       out.push({
         id: h.id, name: h.name, week: week,
-        streak: Model.habitStreak(h, nowMs, dayResetMin), doneToday: doneToday
+        streak: Model.habitStreak(h, dayStamp, dayResetMin), doneToday: doneToday
       })
     }
     return out
@@ -242,6 +249,10 @@ Item {
               acceptedButtons: Qt.LeftButton
               onClicked: {
                 view.selectedIndex = habitCard.index
+                if (view.editingId.length > 0) {
+                  if (view.editingId !== habitCard.modelData.id) view.cancelEdit()
+                  return
+                }
                 view.focusRoom()
               }
             }
@@ -259,6 +270,7 @@ Item {
 
                 TextInput {
                   id: habitEditInput
+                  objectName: "habitEditInput"
                   visible: habitCard.editing
                   anchors.left: parent.left
                   anchors.right: editButtons.left

@@ -18,6 +18,7 @@ Item {
   readonly property string uiFont: service && service.uiFontFamily ? service.uiFontFamily : Style.font.family
   property var returnFocus: null
   property string accentError: ""
+  property string appError: ""
   property string domainError: ""
   property bool accentDirty: false
   readonly property var state: service && service.state ? service.state : Model.defaultState(Date.now())
@@ -80,7 +81,25 @@ Item {
     view.service.setDayResetMin(hours * 60 + Math.max(0, Math.min(59, Math.floor(v))))
   }
   function setSiteBlock(v) { if (view.service) view.service.setSiteBlock(v) }
-  function setAccent(role) { if (view.service) view.service.setAppearanceValue("accent", role) }
+  function setAccent(role) {
+    if (!view.service) return
+    if (role === "custom") {
+      var clean = Model.normalizeHexColor(String(customAccentInput.text || "").trim())
+      if (!clean) clean = Model.normalizeHexColor(view.appearance.customAccent)
+      if (!clean) {
+        view.accentDirty = true
+        view.accentError = view.strings.t("settings.accentInvalid")
+        if (customAccentInput) customAccentInput.forceActiveFocus()
+        return
+      }
+      view.accentError = ""
+      view.accentDirty = false
+      if (customAccentInput) customAccentInput.text = clean
+      view.service.setAppearanceValue("customAccent", clean)
+    }
+    view.accentError = ""
+    view.service.setAppearanceValue("accent", role)
+  }
   function applyCustomAccent() {
     var raw = String(customAccentInput.text || "").trim()
     var clean = Model.normalizeHexColor(raw)
@@ -151,7 +170,24 @@ Item {
     if (!view.service) return
     var value = String(appInput.text || "").trim()
     if (value === "") return
-    view.service.addBlockedApp(value)
+    var clean = Model.sanitizeApp(value)
+    if (!clean) {
+      view.appError = view.strings.t("settings.appInvalid")
+      return
+    }
+    var list = view.settings.blockedApps || []
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i]).toLowerCase() === clean.toLowerCase()) {
+        view.appError = view.strings.t("settings.appDuplicate")
+        return
+      }
+    }
+    if (list.length >= Model.MAX_APPS) {
+      view.appError = view.strings.t("settings.appLimit")
+      return
+    }
+    view.appError = ""
+    view.service.addBlockedApp(clean)
     appInput.text = ""
     appInput.focus = false
     if (view.returnFocus) view.returnFocus()
@@ -441,6 +477,7 @@ Item {
             }
             TextInput {
               id: customAccentInput
+              objectName: "settingsCustomAccentInput"
               anchors.fill: parent
               anchors.leftMargin: Style.space(10)
               anchors.rightMargin: Style.space(10)
@@ -657,6 +694,7 @@ Item {
               }
               TextInput {
                 id: appInput
+                objectName: "settingsAppInput"
                 anchors.fill: parent
                 anchors.leftMargin: Style.space(10)
                 anchors.rightMargin: Style.space(10)
@@ -669,6 +707,7 @@ Item {
                 maximumLength: 120
                 clip: true
                 activeFocusOnTab: true
+                onTextEdited: view.appError = ""
                 onActiveFocusChanged: if (activeFocus) selectAll()
                 onAccepted: view.addApp()
                 Keys.onEscapePressed: function(event) {
@@ -690,6 +729,16 @@ Item {
               accent: view.accentColor
               onClicked: view.addApp()
             }
+          }
+          Text {
+            width: parent.width
+            visible: view.appError.length > 0
+            textFormat: Text.PlainText
+            text: view.appError
+            color: view.urgentColor
+            font.family: view.uiFont
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
           }
 
           Flow {
@@ -715,10 +764,12 @@ Item {
                     font.pixelSize: Style.font.caption
                   }
                   Rectangle {
-                    width: Style.space(18)
-                    height: Style.space(18)
+                    width: Style.space(22)
+                    height: Style.space(22)
                     radius: width / 2
                     color: view.panelFill
+                    border.width: appRemoveMouse.activeFocus ? Math.max(1, Style.space(1)) : 0
+                    border.color: view.accentColor
                     Text {
                       anchors.centerIn: parent
                       textFormat: Text.PlainText
@@ -728,8 +779,21 @@ Item {
                       font.pixelSize: Style.font.caption
                     }
                     MouseArea {
+                      id: appRemoveMouse
                       anchors.fill: parent
+                      activeFocusOnTab: true
                       onClicked: if (view.service) view.service.removeBlockedApp(modelData)
+                      Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                            || event.key === Qt.Key_Space || event.key === Qt.Key_Delete) {
+                          if (view.service) view.service.removeBlockedApp(modelData)
+                          event.accepted = true
+                        } else if (event.key === Qt.Key_Escape) {
+                          appRemoveMouse.focus = false
+                          if (view.returnFocus) view.returnFocus()
+                          event.accepted = true
+                        }
+                      }
                     }
                   }
                 }
@@ -908,6 +972,7 @@ Item {
               }
               TextInput {
                 id: domainInput
+                objectName: "settingsDomainInput"
                 anchors.fill: parent
                 anchors.leftMargin: Style.space(10)
                 anchors.rightMargin: Style.space(10)
@@ -979,10 +1044,12 @@ Item {
                     font.pixelSize: Style.font.caption
                   }
                   Rectangle {
-                    width: Style.space(18)
-                    height: Style.space(18)
+                    width: Style.space(22)
+                    height: Style.space(22)
                     radius: width / 2
                     color: view.panelFill
+                    border.width: domainRemoveMouse.activeFocus ? Math.max(1, Style.space(1)) : 0
+                    border.color: view.accentColor
                     Text {
                       anchors.centerIn: parent
                       textFormat: Text.PlainText
@@ -992,8 +1059,21 @@ Item {
                       font.pixelSize: Style.font.caption
                     }
                     MouseArea {
+                      id: domainRemoveMouse
                       anchors.fill: parent
+                      activeFocusOnTab: true
                       onClicked: if (view.service) view.service.removeBlockedDomain(modelData)
+                      Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                            || event.key === Qt.Key_Space || event.key === Qt.Key_Delete) {
+                          if (view.service) view.service.removeBlockedDomain(modelData)
+                          event.accepted = true
+                        } else if (event.key === Qt.Key_Escape) {
+                          domainRemoveMouse.focus = false
+                          if (view.returnFocus) view.returnFocus()
+                          event.accepted = true
+                        }
+                      }
                     }
                   }
                 }

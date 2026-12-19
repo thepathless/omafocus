@@ -32,6 +32,7 @@ STREAM_URL_RE = re.compile(r"https://www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{6,
 STOP_GRACE = 0.4
 CLEANUP_GRACE = 1.5
 STALE_GRACE = 0.3
+IPC_FALLBACK_TIMEOUT = 2.0
 SPECTRUM_RATE = 16000
 SPECTRUM_FFT = 1024
 SPECTRUM_CHUNK_SAMPLES = 800  # 50 ms at 16 kHz -> ~20 updates/s
@@ -133,6 +134,7 @@ class SpectrumMonitor:
         self._lock = threading.Lock()
         self._active = False
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._thread = None
         self._last_emit = 0.0
 
@@ -147,11 +149,13 @@ class SpectrumMonitor:
                     target=self._run, name="omafocus-spectrum", daemon=True
                 )
                 self._thread.start()
+        self._wake.set()
 
     def close(self):
         self._stop.set()
         with self._lock:
             self._active = False
+        self._wake.set()
         thread = self._thread
         if thread is not None:
             thread.join(timeout=1.5)
@@ -171,6 +175,7 @@ class SpectrumMonitor:
             sys.stdout.flush()
         except (BrokenPipeError, OSError, ValueError):
             self._stop.set()
+            self._wake.set()
 
     def _start_capture(self):
         cmd = [
@@ -220,6 +225,10 @@ class SpectrumMonitor:
         except OSError:
             pass
 
+    def _wait_interruptible(self, timeout=None):
+        self._wake.wait(timeout)
+        self._wake.clear()
+
     def _run(self):
         proc = None
         history = []
@@ -238,12 +247,13 @@ class SpectrumMonitor:
                         zero_emitted = True
                     history = []
                     smoothed = [0.0] * SPECTRUM_BANDS
-                    self._stop.wait(0.08)
+                    while not self._stop.is_set() and not self._is_active():
+                        self._wait_interruptible()
                     continue
                 zero_emitted = False
                 now = time.monotonic()
                 if now < backoff_until:
-                    self._stop.wait(min(0.25, backoff_until - now))
+                    self._wait_interruptible(min(0.25, backoff_until - now))
                     continue
                 if proc is None or proc.poll() is not None:
                     if proc is not None:
@@ -255,17 +265,26 @@ class SpectrumMonitor:
                     if proc is None:
                         backoff_until = time.monotonic() + SPECTRUM_BACKOFF
                         self._emit([0] * SPECTRUM_BANDS)
-                        self._stop.wait(0.2)
+                        self._wait_interruptible(0.2)
                         continue
+                fd = proc.stdout.fileno() if proc.stdout is not None else -1
+                ready = []
+                if fd >= 0:
+                    try:
+                        ready = select.select([fd], [], [], 0.1)[0]
+                    except (OSError, ValueError):
+                        ready = []
+                if not ready:
+                    continue
                 try:
-                    chunk = proc.stdout.read(chunk_bytes)
+                    chunk = os.read(fd, chunk_bytes)
                 except (OSError, ValueError):
                     chunk = b""
                 if not chunk:
                     self._stop_capture(proc)
                     proc = None
                     backoff_until = time.monotonic() + 2.0
-                    self._stop.wait(0.15)
+                    self._wait_interruptible(0.15)
                     continue
                 usable = (len(chunk) // 2) * 2
                 if usable <= 0:
@@ -497,7 +516,7 @@ class AudioEngine:
 
     def _ipc_path(self, sound_id):
         if self._ipc_dir is None:
-            self._ipc_dir = tempfile.mkdtemp(prefix="omafocus-audio-")
+            self._ipc_dir = tempfile.mkdtemp(prefix="omafocus-audio-%d-" % os.getpid())
         return os.path.join(self._ipc_dir, sound_id + ".sock")
 
     def _cleanup_ipc(self):
@@ -540,8 +559,9 @@ class AudioEngine:
         try:
             proc = spawn_player(cmd)
         except OSError:
+            label = ("stream %s" if is_stream else "sound %s") % sound_id
             try:
-                os.write(2, ("omafocus-audio: could not start mpv for %s\n" % sound_id).encode("utf-8"))
+                os.write(2, ("omafocus-audio: %s stopped (exit 127)\n" % label).encode("utf-8"))
             except OSError:
                 pass
             return
@@ -559,6 +579,12 @@ class AudioEngine:
         entry = self.children.pop(sound_id, None)
         if entry is not None:
             stop_child(entry["proc"])
+            ipc = entry.get("ipc")
+            if ipc:
+                try:
+                    os.unlink(ipc)
+                except OSError:
+                    pass
 
     def supervise(self):
         """Reap unexpected child exits and report a bounded diagnostic."""
@@ -599,7 +625,9 @@ class AudioEngine:
         return False
 
     def retry_volumes(self):
-        for entry in list(self.children.values()):
+        restarts = []
+        now = time.monotonic()
+        for sound_id, entry in list(self.children.items()):
             pending = entry.get("pending_volume")
             if pending is None:
                 continue
@@ -609,7 +637,17 @@ class AudioEngine:
                     continue
             except OSError:
                 continue
-            self._apply_live_volume(entry, pending)
+            if self._apply_live_volume(entry, pending):
+                continue
+            since = float(entry.get("pending_since") or 0.0)
+            if since > 0 and now - since >= IPC_FALLBACK_TIMEOUT:
+                restarts.append((sound_id, pending, entry.get("path"), entry.get("stream", False)))
+        for sound_id, volume, source, is_stream in restarts:
+            entry = self.children.get(sound_id)
+            if entry is None:
+                continue
+            self._stop(sound_id)
+            self._start(sound_id, volume, source, is_stream)
 
     def sync(self, state):
         desired = self.desired_sounds(state)
@@ -815,10 +853,7 @@ def cleanup_stale_players(sounds_dir, uid=None, exclude=(), mpv=None, grace=STAL
         return 0
     for pid, starttime in list(found.items()):
         if _still_same_stale(pid, starttime, uid, root, excluded, mpv):
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except OSError:
-                pass
+            _signal_stale(pid, signal.SIGTERM)
     deadline = time.monotonic() + grace
     while time.monotonic() < deadline:
         pending = False
@@ -831,11 +866,18 @@ def cleanup_stale_players(sounds_dir, uid=None, exclude=(), mpv=None, grace=STAL
         time.sleep(0.02)
     for pid, starttime in found.items():
         if _still_same_stale(pid, starttime, uid, root, excluded, mpv):
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
+            _signal_stale(pid, signal.SIGKILL)
     return len(found)
+
+
+def _signal_stale(pid, sig):
+    try:
+        if os.getpgid(pid) == pid:
+            os.killpg(pid, sig)
+        else:
+            os.kill(pid, sig)
+    except OSError:
+        pass
 
 
 def process_line(line, engine):
@@ -847,6 +889,54 @@ def process_line(line, engine):
     if state is None:
         return
     engine.sync(state)
+
+
+def _pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def cleanup_stale_ipc_dirs(temp_root=None):
+    """Remove private IPC dirs left by helpers that died without cleanup."""
+    root = temp_root or tempfile.gettempdir()
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return 0
+    removed = 0
+    own_pid = os.getpid()
+    now = time.time()
+    for name in names:
+        if not name.startswith("omafocus-audio-"):
+            continue
+        path = os.path.join(root, name)
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid():
+            continue
+        if stat.S_IMODE(st.st_mode) & 0o077:
+            continue
+        rest = name[len("omafocus-audio-"):]
+        head = rest.split("-", 1)[0]
+        if head.isdigit():
+            pid = int(head)
+            if pid == own_pid or _pid_alive(pid):
+                continue
+        elif now - st.st_mtime < 86400:
+            continue
+        try:
+            shutil.rmtree(path)
+            removed += 1
+        except OSError:
+            pass
+    return removed
 
 
 def run(sounds_dir, stream=None, cleanup_stale=True, spectrum=False):
@@ -946,6 +1036,7 @@ def main(argv=None):
     if not (os.path.isfile(MPV) and os.access(MPV, os.X_OK)):
         sys.stderr.write("omafocus-audio: %s not found\n" % MPV)
         return 1
+    cleanup_stale_ipc_dirs()
     previous = {}
     for sig in (signal.SIGTERM, signal.SIGINT):
         try:

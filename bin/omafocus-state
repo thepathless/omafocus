@@ -4,7 +4,7 @@ Usage: omafocus-state read | read-legacy | write
 `write` consumes one newline-terminated JSON object on stdin (max 1 MiB);
 the framing newline is not stored.
 """
-import json, os, secrets, select, stat, sys
+import json, math, os, secrets, select, stat, sys
 
 MAX_BYTES = 1024 * 1024
 STATE_NAME = "state.json"
@@ -133,16 +133,25 @@ def write_atomic(dirfd, name, data):
 
 def reject_constant(_value): raise ValueError("invalid JSON constant")
 
+def parse_finite_float(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("non-finite number")
+    return value
+
 def compact_state_bytes(data):
     """Validate a stored JSON object and return it as one compact line."""
     try:
         text = data.decode("utf-8", "strict")
-        value = json.loads(text, parse_constant=reject_constant)
+        value = json.loads(text, parse_constant=reject_constant, parse_float=parse_finite_float)
     except (UnicodeDecodeError, ValueError, RecursionError):
         raise ValueError("invalid JSON") from None
     if not isinstance(value, dict):
         raise ValueError("JSON state must be an object")
-    return (json.dumps(value, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+    try:
+        return (json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+    except (UnicodeEncodeError, ValueError):
+        raise ValueError("state text is not valid UTF-8") from None
 
 def read_frame(fd):
     buf = bytearray()
@@ -163,10 +172,14 @@ def validate_payload(raw):
         text = raw.decode("utf-8", "strict")
     except UnicodeDecodeError: raise ValueError("invalid UTF-8") from None
     try:
-        value = json.loads(text, parse_constant=reject_constant)
+        value = json.loads(text, parse_constant=reject_constant, parse_float=parse_finite_float)
     except (ValueError, RecursionError): raise ValueError("invalid JSON") from None
     if not isinstance(value, dict):
         raise ValueError("JSON state must be an object")
+    try:
+        json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (UnicodeEncodeError, ValueError):
+        raise ValueError("state text is not valid UTF-8") from None
     return raw
 
 def run(args):
@@ -178,7 +191,7 @@ def run(args):
         payload = validate_payload(read_frame(0))
     elif command == "read-legacy":
         data = read_legacy()
-        if data:
+        if data is not None:
             sys.stdout.buffer.write(compact_state_bytes(data))
             sys.stdout.buffer.flush()
         return
@@ -186,7 +199,7 @@ def run(args):
     try:
         if command == "read":
             data = read_bounded(dirfd, STATE_NAME)
-            if data:
+            if data is not None:
                 sys.stdout.buffer.write(compact_state_bytes(data))
                 sys.stdout.buffer.flush()
         else:

@@ -101,6 +101,9 @@ case $mode in
       [[ $raw != *[[:cntrl:]]* ]] || fail "invalid domain: control characters are not allowed"
       d=$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')
       valid_domain "$d" || fail "invalid domain: '$raw'"
+      if [[ $d != www.* && ${#d} -gt 249 ]]; then
+        fail "invalid domain: '$raw' plus www. exceeds 253 characters"
+      fi
       hosts=("$d")
       [[ $d == www.* ]] || hosts+=("www.$d")
       for host in "${hosts[@]}"; do

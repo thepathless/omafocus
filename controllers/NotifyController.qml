@@ -147,10 +147,34 @@ Item {
       return
     }
     root.dndBefore = root.currentDnd === 1
-    if (root.service.noteDndHold) root.service.noteDndHold(root.dndBefore)
-    root.action = "setOn"
-    setProc.command = [root.shellCmd, "notifications", "setDnd", "on"]
-    setProc.running = true
+    if (!root.service || typeof root.service.noteDndHold !== "function") {
+      root.busy = false
+      root.failedKey = "on"
+      root.scheduleRetry()
+      root.reconcile()
+      return
+    }
+    root.action = "hold"
+    root.service.noteDndHold(root.dndBefore, function(persisted) {
+      if (root.action !== "hold") return
+      if (!persisted) {
+        root.action = ""
+        root.busy = false
+        root.failedKey = "on"
+        root.scheduleRetry()
+        root.reconcile()
+        return
+      }
+      if (!root.wantDnd()) {
+        root.action = ""
+        root.busy = false
+        root.reconcile()
+        return
+      }
+      root.action = "setOn"
+      setProc.command = [root.shellCmd, "notifications", "setDnd", "on"]
+      setProc.running = true
+    })
   }
 
   function applyDnd(on, actionName) {

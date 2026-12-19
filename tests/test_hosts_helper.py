@@ -273,6 +273,22 @@ class HostsHelperTest(unittest.TestCase):
         self.assertTrue(self.hosts.is_symlink())
         self.assertEqual(target.read_bytes(), sentinel)
 
+    def test_domain_length_including_www_is_bounded_to_253(self):
+        self.write_hosts(b"")
+        too_long = "a" * 63 + "." + "b" * 63 + "." + "c" * 63 + "." + "d" * 57 + ".com"
+        self.assertEqual(len(too_long), 253)
+        proc = self.run_helper("--set", too_long)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("253", proc.stderr)
+        self.assertEqual(self.hosts.read_bytes(), b"")
+        allowed = "a" * 63 + "." + "b" * 63 + "." + "c" * 63 + "." + "d" * 53 + ".com"
+        self.assertEqual(len(allowed), 249)
+        proc = self.run_helper("--set", allowed)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        data = self.hosts.read_text()
+        self.assertIn("0.0.0.0 www." + allowed, data)
+        self.assertLessEqual(max(len(line.split()[-1]) for line in data.splitlines() if line.startswith("0.0.0.0 ")), 253)
+
     def test_oversized_hosts_refused(self):
         big = b"# filler\n" * (131072 + 1)  # > 1 MiB
         self.write_hosts(big)

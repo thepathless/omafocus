@@ -578,6 +578,65 @@ class SyncEngineTests(unittest.TestCase):
                 engine.stop_all()
                 mod.send_mpv_volume = old_send
 
+    def test_pending_volume_falls_back_to_restart_after_ipc_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sounds = make_sounds(tmp, names=("rain",))
+            fake, log = make_fake_player(tmp)
+            old_send = mod.send_mpv_volume
+            old_timeout = mod.IPC_FALLBACK_TIMEOUT
+            mod.send_mpv_volume = lambda *args, **kwargs: False
+            mod.IPC_FALLBACK_TIMEOUT = 0.05
+            engine = mod.AudioEngine(str(sounds), mpv=str(fake))
+            try:
+                before = mod.normalize_message(
+                    {"master": 60, "muted": False, "sounds": {"rain": 70}}
+                )
+                after = mod.normalize_message(
+                    {"master": 60, "muted": False, "sounds": {"rain": 80}}
+                )
+                engine.sync(before)
+                self.assertTrue(wait_until(lambda: len(read_log_lines(log)) >= 1))
+                pid = engine.children["rain"]["proc"].pid
+                self.assertEqual(engine.children["rain"]["volume"], 42)
+                engine.sync(after)
+                self.assertEqual(engine.children["rain"]["pending_volume"], 48)
+                self.assertEqual(len(read_log_lines(log)), 1)
+                time.sleep(0.08)
+                engine.retry_volumes()
+                self.assertTrue(wait_until(lambda: len(read_log_lines(log)) >= 2))
+                entry = engine.children["rain"]
+                self.assertNotEqual(entry["proc"].pid, pid)
+                self.assertEqual(entry["volume"], 48)
+                self.assertIsNone(entry["pending_volume"])
+                self.assertFalse(engine.has_pending_volumes())
+                self.assertIn("--volume=48", "\n".join(read_log_lines(log)))
+            finally:
+                engine.stop_all()
+                mod.send_mpv_volume = old_send
+                mod.IPC_FALLBACK_TIMEOUT = old_timeout
+
+    def test_spawn_failure_emits_standard_stopped_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sounds = make_sounds(tmp, names=("rain",))
+            engine = mod.AudioEngine(str(sounds), mpv=os.path.join(tmp, "missing-mpv"))
+            with tempfile.TemporaryFile() as captured:
+                saved = os.dup(2)
+                try:
+                    os.dup2(captured.fileno(), 2)
+                    engine.sync(
+                        mod.normalize_message(
+                            {"master": 60, "muted": False, "sounds": {"rain": 70}}
+                        )
+                    )
+                finally:
+                    os.dup2(saved, 2)
+                    os.close(saved)
+                captured.seek(0)
+                text = captured.read().decode("utf-8", "replace")
+            engine.stop_all()
+            self.assertEqual(engine.children, {})
+            self.assertIn("sound rain stopped (exit 127)", text)
+
     def test_run_loop_retries_pending_volume_without_restarting(self):
         with tempfile.TemporaryDirectory() as tmp:
             sounds = make_sounds(tmp, names=("rain",))
@@ -899,6 +958,67 @@ class StreamTests(unittest.TestCase):
                 engine.stop_all()
 
 
+class StaleGroupCleanupTests(unittest.TestCase):
+    def test_signal_stale_kills_process_group_child(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            child_file = Path(tmp) / "child.pid"
+            proc = subprocess.Popen(
+                ["/bin/sh", "-c", "sleep 30 & echo $! > %s; wait" % child_file],
+                start_new_session=True,
+            )
+            try:
+                self.assertTrue(wait_until(lambda: child_file.exists() and child_file.read_text().strip()))
+                child_pid = int(child_file.read_text().strip())
+                self.assertEqual(os.getpgid(child_pid), proc.pid)
+                mod._signal_stale(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=2.0)
+                self.assertTrue(wait_pid_gone(child_pid))
+            finally:
+                if proc.poll() is None:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                    proc.wait(timeout=1.0)
+                if child_file.exists() and child_file.read_text().strip():
+                    try:
+                        os.kill(int(child_file.read_text().strip()), signal.SIGKILL)
+                    except OSError:
+                        pass
+
+
+class CleanupTests(unittest.TestCase):
+    def test_cleanup_stale_ipc_dirs_removes_only_dead_private_owned_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dead = subprocess.Popen(["/bin/true"])
+            dead.wait()
+            stale = Path(tmp) / ("omafocus-audio-%d-abc" % dead.pid)
+            stale.mkdir()
+            stale.chmod(0o700)
+            alive = Path(tmp) / ("omafocus-audio-%d-abc" % os.getpid())
+            alive.mkdir()
+            alive.chmod(0o700)
+            loose = Path(tmp) / ("omafocus-audio-%d-loose" % dead.pid)
+            loose.mkdir()
+            loose.chmod(0o755)
+            old = Path(tmp) / "omafocus-audio-legacy"
+            old.mkdir(mode=0o700)
+            old.chmod(0o700)
+            os.utime(old, (time.time() - 2 * 86400, time.time() - 2 * 86400))
+            recent = Path(tmp) / "omafocus-audio-recent"
+            recent.mkdir(mode=0o700)
+            recent.chmod(0o700)
+            other = Path(tmp) / "unrelated-dir"
+            other.mkdir()
+            self.assertEqual(mod.cleanup_stale_ipc_dirs(tmp), 2)
+            self.assertFalse(stale.exists())
+            self.assertFalse(old.exists())
+            self.assertTrue(alive.exists())
+            self.assertTrue(loose.exists())
+            self.assertTrue(recent.exists())
+            self.assertTrue(other.exists())
+
+
 class SpectrumTests(unittest.TestCase):
     def _tone(self, freq, amplitude=0.25, n=None):
         n = mod.SPECTRUM_FFT if n is None else n
@@ -925,6 +1045,37 @@ class SpectrumTests(unittest.TestCase):
         self.assertGreaterEqual(high_peak, 18)
         self.assertLess(low_peak, mid_peak)
         self.assertLess(mid_peak, high_peak)
+
+    def test_spectrum_monitor_close_is_bounded_for_hung_capture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "hung-parec"
+            fake.write_text("#!/usr/bin/env python3\nimport time\ntime.sleep(30)\n")
+            fake.chmod(0o755)
+            old_parec = mod.PAREC
+            mod.PAREC = str(fake)
+            monitor = mod.SpectrumMonitor()
+            procs = []
+            original_start = monitor._start_capture
+            def tracked_start():
+                proc = original_start()
+                procs.append(proc)
+                return proc
+            monitor._start_capture = tracked_start
+            captured = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(captured):
+                    monitor.set_active(True)
+                    self.assertTrue(wait_until(lambda: len(procs) == 1, timeout=2.0))
+                    time.sleep(0.15)
+                    started = time.monotonic()
+                    monitor.close()
+                    elapsed = time.monotonic() - started
+                self.assertLess(elapsed, 0.8)
+                self.assertFalse(monitor._thread.is_alive())
+                self.assertIsNotNone(procs[0].poll())
+            finally:
+                monitor.close()
+                mod.PAREC = old_parec
 
     def test_spectrum_monitor_emits_bounded_json_and_zero_on_stop(self):
         with tempfile.TemporaryDirectory() as tmp:

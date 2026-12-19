@@ -175,11 +175,13 @@ Item {
         onPaint: {
           var ctx = getContext("2d")
           ctx.clearRect(0, 0, width, height)
+          if (width < 2 || height < 2) return
           function rgba(color, alpha) {
             return "rgba(" + Math.round(color.r * 255) + "," + Math.round(color.g * 255) + ","
               + Math.round(color.b * 255) + "," + alpha + ")"
           }
           function glow(cx, cy, radius, color, alpha) {
+            if (!(radius > 0)) return
             var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius)
             g.addColorStop(0, rgba(color, alpha))
             g.addColorStop(1, rgba(color, 0))

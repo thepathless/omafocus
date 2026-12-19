@@ -293,6 +293,10 @@ Item {
               acceptedButtons: Qt.LeftButton
               onClicked: {
                 view.selectedIndex = taskRow.index
+                if (view.editingId.length > 0) {
+                  if (view.editingId !== taskRow.modelData.id) view.cancelEdit()
+                  return
+                }
                 view.focusRoom()
               }
             }

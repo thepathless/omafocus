@@ -165,7 +165,6 @@ Item {
   }
   function handleKey(event) {
     if ((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) !== 0) return false
-    if (view.allDefs.length === 0 && event.key !== Qt.Key_A) return false
     var n = view.allDefs.length
     if (event.key === Qt.Key_A) {
       view.focusAddStream()
@@ -274,7 +273,7 @@ Item {
 
       Button {
         fontFamily: view.uiFont
-        focusable: false
+        focusable: true
         bordered: true
         selected: view.audioActive
         text: view.audioActive ? view.strings.t("sounds.master") : view.strings.t("sounds.masterOff")
@@ -296,6 +295,8 @@ Item {
           height: Style.space(7)
           radius: height / 2
           color: view.faintForeground
+          border.width: masterSliderMouse.activeFocus ? Math.max(1, Style.space(1)) : 0
+          border.color: view.accentColor
           Rectangle {
             width: parent.width * (view.masterVolume / 100)
             height: parent.height
@@ -304,12 +305,27 @@ Item {
           }
         }
         MouseArea {
+          id: masterSliderMouse
           anchors.fill: parent
+          activeFocusOnTab: true
           onPressed: function(mouse) {
+            masterSliderMouse.forceActiveFocus()
             view.setMasterFromX(mouse.x, width)
-            view.focusRoom()
           }
           onPositionChanged: function(mouse) { if (pressed) view.setMasterFromX(mouse.x, width) }
+          Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Left || event.key === Qt.Key_Down) {
+              view.service.setMasterVolume(Math.max(0, view.masterVolume - 5))
+              event.accepted = true
+            } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Up) {
+              view.service.setMasterVolume(Math.min(100, view.masterVolume + 5))
+              event.accepted = true
+            } else if (event.key === Qt.Key_Escape) {
+              masterSliderMouse.focus = false
+              view.focusRoom()
+              event.accepted = true
+            }
+          }
         }
       }
       Text {
@@ -324,7 +340,7 @@ Item {
       }
       Button {
         fontFamily: view.uiFont
-        focusable: false
+        focusable: true
         bordered: true
         selected: view.settings.autoStartAudio === true
         text: view.strings.t("sounds.autoShort")
@@ -339,7 +355,7 @@ Item {
       }
       Button {
         fontFamily: view.uiFont
-        focusable: false
+        focusable: true
         bordered: true
         text: view.strings.t("action.stopAll")
         fontSize: Style.font.caption
@@ -414,7 +430,7 @@ Item {
     Button {
       fontFamily: view.uiFont
       id: addStreamButton
-      focusable: false
+      focusable: true
       bordered: true
       text: view.strings.t("sounds.addStream")
       fontSize: Style.font.caption
@@ -427,7 +443,7 @@ Item {
       fontFamily: view.uiFont
       id: restoreButton
       visible: view.hiddenSounds.length > 0
-      focusable: false
+      focusable: true
       bordered: true
       text: view.strings.t("sounds.restore")
       fontSize: Style.font.caption
