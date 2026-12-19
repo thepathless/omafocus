@@ -564,6 +564,69 @@ class SyncEngineTests(unittest.TestCase):
             self.assertTrue(wait_pid_gone(pids[0]))
 
 
+class SupervisionTests(unittest.TestCase):
+    def test_dead_player_is_reported_on_stderr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sounds = make_sounds(tmp, names=("rain",))
+            log = Path(tmp) / "exit-player.log"
+            script = Path(tmp) / "exit-mpv"
+            script.write_text(
+                "#!/bin/sh\n"
+                "printf '%%s\\t%%s\\n' \"$$\" \"$*\" >> '%s'\n"
+                "exit 3\n" % (log,)
+            )
+            script.chmod(0o755)
+            old_mpv = mod.MPV
+            mod.MPV = str(script)
+            read_fd, write_fd = os.pipe()
+            err_fd, err_write_fd = os.pipe()
+            old_stderr = os.dup(2)
+            os.dup2(err_write_fd, 2)
+            stream = os.fdopen(read_fd, "rb")
+            result = {}
+            write_fd = write_fd
+            def target():
+                try:
+                    result["rc"] = mod.run(str(sounds), stream=stream, cleanup_stale=False)
+                except BaseException as exc:
+                    result["error"] = exc
+            thread = threading.Thread(target=target)
+            thread.start()
+            try:
+                os.write(write_fd, b'{"master":100,"muted":false,"sounds":{"rain":50}}\n')
+                self.assertTrue(wait_until(lambda: len(read_log_lines(log)) >= 1))
+                time.sleep(0.7)
+                os.close(write_fd)
+                write_fd = -1
+                thread.join(4)
+                os.close(err_write_fd)
+                err_write_fd = -1
+                os.dup2(old_stderr, 2)
+                os.close(old_stderr)
+                old_stderr = -1
+                err_text = os.read(err_fd, 4096).decode("utf-8", "replace")
+            finally:
+                if write_fd >= 0:
+                    try:
+                        os.close(write_fd)
+                    except OSError:
+                        pass
+                if err_write_fd >= 0:
+                    os.close(err_write_fd)
+                if old_stderr >= 0:
+                    os.dup2(old_stderr, 2)
+                    os.close(old_stderr)
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+                os.close(err_fd)
+                mod.MPV = old_mpv
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(result.get("rc"), 0)
+            self.assertIn("sound rain stopped (exit 3)", err_text)
+
+
 class SubprocessTests(unittest.TestCase):
     def _prepare(self, tmp):
         sounds = make_sounds(tmp, names=("rain",))
@@ -640,9 +703,6 @@ class SubprocessTests(unittest.TestCase):
                 proc.stdout.close()
                 proc.stderr.close()
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class StreamTests(unittest.TestCase):
@@ -735,3 +795,7 @@ class StreamTests(unittest.TestCase):
                 self.assertEqual(engine.children["yt1"]["volume"], 80)
             finally:
                 engine.stop_all()
+
+
+if __name__ == "__main__":
+    unittest.main()

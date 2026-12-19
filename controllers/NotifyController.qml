@@ -19,7 +19,14 @@ Item {
   property int retrySteps: 0
 
   readonly property string shellCmd: service && service.omarchyRoot ? service.omarchyRoot + "/bin/omarchy-shell" : "/usr/share/omarchy/bin/omarchy-shell"
-  readonly property var helperEnv: ({ "HOME": Quickshell.env("HOME") || "" })
+  readonly property var helperEnv: ({
+    "HOME": Quickshell.env("HOME") || "",
+    "OMARCHY_PATH": service && service.omarchyRoot ? service.omarchyRoot : (Quickshell.env("OMARCHY_PATH") || "/usr/share/omarchy"),
+    "XDG_RUNTIME_DIR": Quickshell.env("XDG_RUNTIME_DIR") || "",
+    "WAYLAND_DISPLAY": Quickshell.env("WAYLAND_DISPLAY") || "",
+    "DBUS_SESSION_BUS_ADDRESS": Quickshell.env("DBUS_SESSION_BUS_ADDRESS") || "",
+    "PATH": "/usr/local/bin:/usr/bin:/bin"
+  })
 
   function holdActive() {
     return !!(service && service.state && service.state.dndHold && service.state.dndHold.active === true)
@@ -120,6 +127,7 @@ Item {
       }
       root.busy = true
       root.action = "query"
+      root.currentDnd = -1
       queryProc.running = true
     } else {
       if (!root.dndApplied && !root.holdActive()) {

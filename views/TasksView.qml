@@ -47,6 +47,10 @@ Item {
   function restoreFocus() {
     if (view.returnFocus) view.returnFocus()
   }
+  function focusRoom() {
+    if (taskInput.focus) taskInput.focus = false
+    view.restoreFocus()
+  }
   function addTask() {
     if (!view.service) return
     var text = String(taskInput.text || "").trim()
@@ -55,7 +59,7 @@ Item {
     taskInput.text = ""
     view.draft = ""
     taskInput.focus = false
-    view.restoreFocus()
+    Qt.callLater(view.restoreFocus)
   }
   function startEdit(id, text) {
     view.editingId = id
@@ -87,7 +91,9 @@ Item {
       if (view.parentId) view.focusNewTask()
       return true
     }
-    if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) { if (view.service) view.service.deleteTask(item.id); return true }
+    if (event.key === Qt.Key_Delete) { if (view.service) view.service.deleteTask(item.id); return true }
+    if (event.key === Qt.Key_Left && item.childCount > 0 && !item.collapsed) { if (view.service) view.service.toggleCollapse(item.id); return true }
+    if (event.key === Qt.Key_Right && item.childCount > 0 && item.collapsed) { if (view.service) view.service.toggleCollapse(item.id); return true }
     return false
   }
   function cancelEdit() {
@@ -100,7 +106,7 @@ Item {
     if (view.service) view.service.renameTask(view.editingId, view.editDraft)
     view.editingId = ""
     view.editDraft = ""
-    view.restoreFocus()
+    Qt.callLater(view.restoreFocus)
   }
 
   Column {
@@ -171,9 +177,11 @@ Item {
         clip: true
         onTextChanged: view.draft = text
         onAccepted: view.addTask()
-        Keys.onEscapePressed: {
+        Keys.onEscapePressed: function(event) {
+          event.accepted = true
           taskInput.text = ""
           taskInput.focus = false
+          view.parentId = ""
           view.restoreFocus()
         }
       }
@@ -216,7 +224,10 @@ Item {
         fontSize: Style.font.caption
         foreground: Commons.Color.foreground
         accent: view.accentColor
-        onClicked: view.parentId = ""
+        onClicked: {
+          view.parentId = ""
+          view.focusRoom()
+        }
       }
     }
 
@@ -271,7 +282,10 @@ Item {
             MouseArea {
               anchors.fill: parent
               acceptedButtons: Qt.LeftButton
-              onClicked: view.selectedIndex = taskRow.index
+              onClicked: {
+                view.selectedIndex = taskRow.index
+                view.focusRoom()
+              }
             }
 
             Row {
@@ -289,7 +303,10 @@ Item {
                 fontSize: Style.font.caption
                 foreground: view.dimForeground
                 accent: view.accentColor
-                onClicked: if (view.service) view.service.toggleCollapse(taskRow.modelData.id)
+                onClicked: {
+                  if (view.service) view.service.toggleCollapse(taskRow.modelData.id)
+                  view.focusRoom()
+                }
               }
               Item {
                 visible: taskRow.modelData.childCount === 0
@@ -303,7 +320,10 @@ Item {
                 fontSize: Style.font.caption
                 foreground: taskRow.modelData.done ? view.accentColor : Commons.Color.foreground
                 accent: view.accentColor
-                onClicked: if (view.service) view.service.toggleTask(taskRow.modelData.id)
+                onClicked: {
+                  if (view.service) view.service.toggleTask(taskRow.modelData.id)
+                  view.focusRoom()
+                }
               }
             }
 
@@ -350,7 +370,10 @@ Item {
                 fontSize: Style.font.caption
                 foreground: view.dimForeground
                 accent: view.accentColor
-                onClicked: view.startEdit(taskRow.modelData.id, taskRow.modelData.text)
+                onClicked: {
+                  if (taskInput.focus) taskInput.focus = false
+                  view.startEdit(taskRow.modelData.id, taskRow.modelData.text)
+                }
               }
               Button {
                 focusable: false
@@ -359,7 +382,10 @@ Item {
                 fontSize: Style.font.caption
                 foreground: taskRow.selectedParent ? view.accentColor : view.dimForeground
                 accent: view.accentColor
-                onClicked: view.parentId = view.parentId === taskRow.modelData.id ? "" : taskRow.modelData.id
+                onClicked: {
+                  view.parentId = view.parentId === taskRow.modelData.id ? "" : taskRow.modelData.id
+                  view.focusRoom()
+                }
               }
               Button {
                 focusable: false
@@ -368,7 +394,10 @@ Item {
                 fontSize: Style.font.caption
                 foreground: view.dimForeground
                 accent: view.accentColor
-                onClicked: if (view.service) view.service.deleteTask(taskRow.modelData.id)
+                onClicked: {
+                  if (view.service) view.service.deleteTask(taskRow.modelData.id)
+                  view.focusRoom()
+                }
               }
             }
 
@@ -392,7 +421,9 @@ Item {
               clip: true
               text: view.editDraft
               onTextEdited: view.editDraft = text
-              onVisibleChanged: if (visible) { forceActiveFocus(); selectAll() }
+              onVisibleChanged: if (visible) Qt.callLater(function() {
+                if (editInput.visible) { editInput.forceActiveFocus(); editInput.selectAll() }
+              })
               onAccepted: view.saveEdit()
               Keys.onEscapePressed: function(event) {
                 event.accepted = true

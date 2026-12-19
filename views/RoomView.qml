@@ -37,6 +37,9 @@ Item {
   readonly property string statusLine: {
     if (locked) return strings.t("timer.lockedHint")
     if (commitmentArmed && session.status === "idle") return strings.t("commit.armedHint")
+    if (!study && resetFlash && session.status === "idle") {
+      return strings.t("timer.resetDone").arg(Model.formatTime(Model.presetConfig(session.preset).focusSec))
+    }
     if (study) {
       if (running || paused) return strings.t("timer.stopSaveHint")
       if (service && service.savedNotice && service.savedNotice.length > 0) return service.savedNotice
@@ -62,7 +65,11 @@ Item {
   readonly property real ringSize: Math.max(Style.space(240), Math.min(width * 0.48, height - Style.space(230)))
   readonly property real timePixelSize: ringSize * (timeText.length > 5 ? 0.19 : 0.27)
 
+  property bool resetFlash: false
   property var strings: Commons.Translations { directory: Qt.resolvedUrl("../i18n") }
+
+  onStudyChanged: resetFlash = false
+  onSessionChanged: if (view.study) resetFlash = false
 
   function toggleTimer() { if (view.service) view.service.toggle() }
   function chooseMode(mode) {
@@ -74,6 +81,12 @@ Item {
   function toggleCommitment() {
     if (view.service && view.canArmCommit) view.service.toggleCommitment()
   }
+  function resetPomodoro() {
+    if (!view.service || view.study || view.commitmentArmed) return
+    view.service.reset()
+    view.resetFlash = true
+    resetFlashTimer.restart()
+  }
   function handleKey(event) {
     if (!view.service) return false
     if (event.key === Qt.Key_M) {
@@ -81,7 +94,7 @@ Item {
       return true
     }
     if (event.key === Qt.Key_R) {
-      if (!view.study) view.service.reset()
+      if (!view.study) view.resetPomodoro()
       return true
     }
     if (event.key === Qt.Key_C) {
@@ -115,6 +128,7 @@ Item {
         color: view.panelFill
         border.width: Math.max(1, Style.space(1))
         border.color: view.panelBorder
+        opacity: view.modeLocked ? 0.55 : 1.0
 
         Row {
           id: modeRow
@@ -373,7 +387,7 @@ Item {
           MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton
-            onClicked: if (!view.commitmentArmed) view.service.reset()
+            onClicked: view.resetPomodoro()
           }
         }
 
@@ -422,4 +436,10 @@ Item {
     }
   }
 
+  Timer {
+    id: resetFlashTimer
+    interval: 1800
+    repeat: false
+    onTriggered: view.resetFlash = false
+  }
 }

@@ -165,6 +165,12 @@ awk -v b="$BEGIN" -v e="$END" '
   !skip { printf "%s%s", $0, RT }
 ' "$HOSTS" >> "$tmp"
 
+# Refuse to replace /etc/hosts if the updated file would exceed the bound the
+# helper (and --clear) enforces on read.
+tmp_size=$(stat -c '%s' -- "$tmp") || fail "cannot stat temporary hosts file"
+[[ $tmp_size =~ ^[0-9]+$ ]] || fail "cannot read temporary hosts file size"
+(( tmp_size <= MAX_HOSTS_BYTES )) || fail "updated $HOSTS would exceed $MAX_HOSTS_BYTES bytes"
+
 # Running as root, mktemp created the temporary root:root; rename keeps it.
 chmod --reference="$HOSTS" -- "$tmp"
 sync -- "$tmp"

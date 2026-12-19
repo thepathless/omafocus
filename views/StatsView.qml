@@ -151,9 +151,11 @@ Item {
       return true
     }
     if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
-      if (view.tab === "month") view.shiftMonth(event.key === Qt.Key_Up ? 1 : -1)
-      else view.shiftMonth(event.key === Qt.Key_Up ? 1 : -1)
-      return true
+      if (view.tab === "month") {
+        view.shiftMonth(event.key === Qt.Key_Up ? 1 : -1)
+        return true
+      }
+      return false
     }
     return false
   }

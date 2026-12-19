@@ -26,7 +26,9 @@ BarWidget {
   readonly property string phaseIcon: state.commitment.active ? "\u{F023}"
     : (studyMode ? "\u{F040C}" : (session.phase === "short" ? "\u{F0176}" : (session.phase === "long" ? "\u{F032A}" : "\u{F09D1}")))
   readonly property string idleIcon: "\u{F051B}"
-  readonly property string barText: root.vertical ? "" : (root.active ? (root.phaseIcon + " " + root.timeText) : root.idleIcon)
+  readonly property string barText: root.vertical
+    ? (root.active ? root.phaseIcon : root.idleIcon)
+    : (root.active ? (root.phaseIcon + " " + root.timeText) : root.idleIcon)
   readonly property string tooltip: !root.active ? strings.t("bar.idleTooltip")
     : (state.commitment.active ? strings.t("bar.lockedTooltip") : strings.t("bar.activeTooltip"))
 

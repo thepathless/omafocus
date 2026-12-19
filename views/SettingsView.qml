@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
@@ -11,6 +12,8 @@ Item {
   property var service: null
   property var returnFocus: null
   property string accentError: ""
+  property string domainError: ""
+  property bool accentDirty: false
   readonly property var state: service && service.state ? service.state : Model.defaultState(Date.now())
   readonly property var settings: state.settings
   readonly property bool hostsInstalled: service ? service.hostsInstalled === true : false
@@ -19,6 +22,9 @@ Item {
   readonly property string hostsError: service ? String(service.hostsError || "") : ""
   readonly property var runningApps: service && service.runningApps ? service.runningApps : []
   readonly property var appearance: state.settings && state.settings.appearance ? state.settings.appearance : Model.defaultAppearance()
+  readonly property var hostWindow: Window.window
+  readonly property Item focusedItem: hostWindow ? hostWindow.activeFocusItem : null
+  onFocusedItemChanged: Qt.callLater(view.ensureFocusVisible)
   readonly property color accentColor: service && service.accentColor ? service.accentColor : Commons.Color.accent
   readonly property color dimForeground: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.62)
   readonly property color panelFill: Qt.rgba(Commons.Color.foreground.r, Commons.Color.foreground.g, Commons.Color.foreground.b, 0.045)
@@ -71,13 +77,17 @@ Item {
   function setAccent(role) { if (view.service) view.service.setAppearanceValue("accent", role) }
   function applyCustomAccent() {
     var raw = String(customAccentInput.text || "").trim()
-    if (Model.normalizeHexColor(raw) === "") {
+    var clean = Model.normalizeHexColor(raw)
+    if (clean === "") {
+      view.accentDirty = true
       view.accentError = view.strings.t("settings.accentInvalid")
       return
     }
     view.accentError = ""
+    view.accentDirty = false
+    if (customAccentInput.activeFocus) customAccentInput.text = clean
     if (view.service) {
-      view.service.setAppearanceValue("customAccent", raw)
+      view.service.setAppearanceValue("customAccent", clean)
       view.service.setAppearanceValue("accent", "custom")
     }
     if (view.returnFocus) view.returnFocus()
@@ -86,6 +96,31 @@ Item {
   function resetAppearance() {
     if (view.service) view.service.resetAppearance()
     view.accentError = ""
+    view.accentDirty = false
+  }
+  function ensureFocusVisible() {
+    var item = view.focusedItem
+    if (!item || !settingsFlick || settingsFlick.height <= 0) return
+    var p = item
+    var inside = false
+    while (p) {
+      if (p === settingsFlick) { inside = true; break }
+      p = p.parent
+    }
+    if (!inside) return
+    var pos = item.mapToItem(settingsColumn, 0, 0)
+    if (!pos) return
+    var top = pos.y
+    var h = item.height > 0 && isFinite(item.height) ? item.height : Style.space(28)
+    var bottom = top + h
+    var viewTop = settingsFlick.contentY
+    var viewH = settingsFlick.height
+    var maxY = Math.max(0, settingsFlick.contentHeight - viewH)
+    if (top < viewTop + Style.space(6)) {
+      settingsFlick.contentY = Math.max(0, Math.min(maxY, top - Style.space(10)))
+    } else if (bottom > viewTop + viewH - Style.space(6)) {
+      settingsFlick.contentY = Math.max(0, Math.min(maxY, bottom - viewH + Style.space(10)))
+    }
   }
   function handleKey(event) {
     if (event.key === Qt.Key_Up) {
@@ -118,7 +153,22 @@ Item {
     if (!view.service) return
     var value = String(domainInput.text || "").trim()
     if (value === "") return
-    view.service.addBlockedDomain(value)
+    var clean = Model.sanitizeDomain(value)
+    if (!clean) {
+      view.domainError = view.strings.t("settings.domainInvalid")
+      return
+    }
+    var list = view.settings.blockedDomains || []
+    if (list.indexOf(clean) !== -1) {
+      view.domainError = view.strings.t("settings.domainDuplicate")
+      return
+    }
+    if (list.length >= Model.MAX_DOMAINS) {
+      view.domainError = view.strings.t("settings.domainLimit")
+      return
+    }
+    view.domainError = ""
+    view.service.addBlockedDomain(clean)
     domainInput.text = ""
     domainInput.focus = false
     if (view.returnFocus) view.returnFocus()
@@ -213,7 +263,7 @@ Item {
             label: view.strings.t("settings.goalHours")
             value: Math.floor(view.settings.dailyGoalSec / 3600)
             from: 0
-            to: 23
+            to: 12
             stepSize: 1
             fontSize: Style.font.bodySmall
             field.activeFocusOnTab: true
@@ -348,11 +398,15 @@ Item {
               clip: true
               activeFocusOnTab: true
               text: view.appearance.customAccent
-              onTextEdited: view.accentError = ""
+              onTextEdited: {
+                view.accentError = ""
+                view.accentDirty = true
+              }
               onActiveFocusChanged: if (activeFocus) selectAll()
               onAccepted: view.applyCustomAccent()
               Keys.onEscapePressed: function(event) {
                 event.accepted = true
+                view.accentDirty = false
                 customAccentInput.focus = false
                 if (view.returnFocus) view.returnFocus()
               }
@@ -360,7 +414,7 @@ Item {
                 target: customAccentInput
                 property: "text"
                 value: view.appearance.customAccent
-                when: !customAccentInput.activeFocus
+                when: !customAccentInput.activeFocus && !view.accentDirty
               }
             }
           }
@@ -796,6 +850,7 @@ Item {
                 maximumLength: 253
                 clip: true
                 activeFocusOnTab: true
+                onTextEdited: view.domainError = ""
                 onActiveFocusChanged: if (activeFocus) selectAll()
                 onAccepted: view.addDomain()
                 Keys.onEscapePressed: function(event) {
@@ -818,6 +873,16 @@ Item {
             }
           }
 
+          Text {
+            width: parent.width
+            visible: view.domainError.length > 0
+            textFormat: Text.PlainText
+            text: view.domainError
+            color: Commons.Color.urgent
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
+          }
           Flow {
             width: parent.width
             spacing: Style.space(6)

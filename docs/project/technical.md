@@ -18,24 +18,24 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 
 | File | Role |
 | --- | --- |
-| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.2.0. |
+| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.2.1. |
 | `Service.qml` | State owner: loads/migrates/saves via `omafocus-state`, tick/actions, notifications/chime, appearance/stream/delete actions, child controllers. |
 | `Model.js` | Pure schema v2 model, v1 migration, timer segments, day split credit, stats, year mini-month data, tasks, habits, settings, custom YouTube stream validation, hidden sounds, appearance, plain-text helper. |
-| `controllers/NotifyController.qml` | Queries/sets/restores Omarchy DND via `omarchy-shell notifications isDnd/setDnd`. |
+| `controllers/NotifyController.qml` | Queries/sets/restores Omarchy DND via `omarchy-shell notifications isDnd/setDnd` with explicit environment. |
 | `controllers/LockController.qml` | Per-monitor `PanelWindow` overlay shields, `ShortcutInhibitor`, exclusive keyboard, hold-Esc 10 s abandon, break screen, `EqVisualizer` behind lock content. |
-| `controllers/BlockController.qml` | Hyprland toplevel app blocking (close new, hide/restore existing) without root. |
+| `controllers/BlockController.qml` | Hyprland toplevel app blocking (close new, hide/restore existing) without root; async refresh settle timers. |
 | `controllers/HostsBlock.qml` | Timeout-wrapped pkexec lifecycle for the root hosts helper; stale marker recovery. |
 | `controllers/AudioController.qml` | Supervises the long-lived `omafocus-audio` helper and writes bounded mixer JSON lines including active custom stream URLs. |
-| `views/*.qml` | `RoomView` timer page (Total Timer default / Pomodoro switch, Reset pill, today + rollover), Stats with year mini-month calendars, card-grid Ambient with streams/delete/restore, editable Tasks/Habits, Settings with Appearance and full keyboard control. |
+| `views/*.qml` | `RoomView` timer page (open-ended Total Timer / Pomodoro switch, Reset pill + notice), Stats with live year mini-month calendars, card-grid Ambient with streams/delete/restore, editable Tasks/Habits, Settings with Appearance, custom accent draft, domain validation, auto-scroll and full keyboard control. |
 | `components/EqVisualizer.qml` | Canvas cover disc + radial equalizer behind the room/lock; low-FPS, reduced-motion aware, paints only while active. |
 | `components/ValueSlider.qml` | Keyboard-focusable appearance slider (`←/→/↑/↓`, Shift ±5, PageUp/Down ±10, Home/End) with focus ring. |
-| `bin/omafocus-state` | Python3 `-I` stdlib helper: verified 0700/0600 bounded state read/write, line-framed stdin write. |
-| `bin/omafocus-audio` | Python3 `-I -S` stdlib mpv supervisor: one mpv per active sound, loop or yt-dlp stream, IPC volume for streams, ownership checks, cleanup on EOF/SIGTERM. |
-| `bin/omafocus-hosts` | Optional root-owned bash helper: `/etc/hosts` marker block, IPv4+IPv6, domain validation, 200 max. |
+| `bin/omafocus-state` | Python3 `-I` stdlib helper: verified 0700/0600 bounded state read/write, compact UTF-8 line-framed stdin write. |
+| `bin/omafocus-audio` | Python3 `-I -S` stdlib mpv supervisor: one mpv per active sound, loop or yt-dlp stream, IPC volume for streams, child supervision, ownership checks, cleanup on EOF/SIGTERM. |
+| `bin/omafocus-hosts` | Optional root-owned bash helper: `/etc/hosts` marker block, IPv4+IPv6, domain validation, 200 max, projected-output size bound. |
 | `sounds/*.ogg` | 16 bundled loops normalised to about -21 LUFS integrated (peak-limited), each under 512 KiB (~4.5 MiB total); CC0/PD plus CC BY `thunderstorm.ogg`, credits in `SOUNDS_ATTRIBUTION.md`. |
-| `i18n/en.json` | English catalog, including per-page shortcut footer strings and Appearance/Stream labels. |
-| `tests/` | `model.test.mjs`, `qa.test.mjs`, `test_state_helper.py`, `test_audio_helper.py`, `test_hosts_helper.py`. |
-| `docs/project/` | Memo (approved), research (2026-12-16/18/19), audit, history, hardening, technical. |
+| `i18n/en.json` | English catalog, including mode-specific footer shortcuts, Appearance/Stream labels and validation messages. |
+| `tests/` | `model.test.mjs` (42), `qa.test.mjs` (17), `test_state_helper.py` (15), `test_audio_helper.py` (20), `test_hosts_helper.py` (14). |
+| `docs/project/` | Memo (approved), research (2026-12-16/18/19), audits, history, hardening, technical. |
 | `docs/superpowers/` | Approved architecture proposal and build plan. |
 
 ## Runtime facts
@@ -44,73 +44,177 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   `~/.local/state/omafocus/state.json`; legacy `~/.config/omarchy/omafocus.json`
   is read once and left untouched. Normalization adds new `settings.appearance`,
   `settings.customStreams`, and `settings.hiddenSounds` defaults without dropping
-  existing tasks, habits, sessions, days or volumes.
+  existing tasks, habits, sessions, days or volumes. An unreadable legacy file is
+  ignored (start from defaults) instead of making persistence read-only; an
+  unreadable current state still fails closed without overwriting it.
+- `normalizeState` reconciles `nextId` upward from any generated `tN`/`hN`/`sN`/
+  `ytN` IDs and uses collision-free fallback IDs, so adding tasks, habits or
+  streams cannot duplicate an existing ID. `nextId` is capped at
+  `MAX_NEXT_ID = 9007199254740990`. Segment normalization sorts by start time,
+  drops inverted/future ranges, clamps overlaps instead of double-counting and
+  keeps at most the newest 512 segments. v1 migration anchors an overdue running
+  timer to its real `endsAt` moment and repairs malformed `todayKey`.
 - Quickshell injects `service` into `BarWidget.qml` and `FocusOverlay.qml`
   (they declare `property var service`). Only `Service.qml` owns state.
 - Pages live in `state.ui.view`: `timer` (default), `stats`, `tasks`, `habits`,
   `sounds`, `settings`; legacy `room` and `pomodoro` map to `timer`. The timer
   page has a minimal `Total Timer` / `Pomodoro` mode switch; switching while
   idle calls `Model.setMode` (`study` = Total Timer, `pomodoro`). Mode changes
-  are blocked while a timer is active or commitment is armed. There is no
-  separate Pomodoro page.
-- Total Timer shows today's live total plus `Day resets at HH:MM` computed from
+  are blocked while a timer is active or commitment is armed, and the mode
+  switch dims (`modeLocked` opacity 0.55) instead of pretending to work.
+- **Total Timer is open-ended count-up.** `studyTargetSec` and
+  `Service.setStudyTarget` were removed; study sessions normalize/start/reset
+  to `totalSec = 0`, `isDue` is never true for an open-ended study session, and
+  `finishStudy` saves exact active segment time without a hidden 25-minute cap.
+  Total Timer shows today's live total plus `Day resets at HH:MM` computed from
   `settings.dayResetMin` (editable in Settings). Stopping via Space calls
   `finishStudy` and saves a session while the daily total remains displayed.
-  Pomodoro shows a Reset pill (hidden in Total Timer) and `Service.reset()` is
-  guarded to `mode === "pomodoro"` and `!committed`, so `R` never discards study
-  time.
+- **Pomodoro Reset:** `Model.reset()` rejects study and any active commitment;
+  if the timer is running and already due it first credits the completed block
+  via `completePhase`, then returns `{ phase: "focus", status: "idle",
+  totalSec: full focus duration, segments: [] }` and clears `completedSessions`
+  to 0. `Service.reset()` also rejects `commitmentArmed` (armed-idle guard).
+  `RoomView.resetPomodoro()` calls it and shows `Pomodoro reset to 25:00` for
+  1.8 s. Reset is hidden in Total Timer, and the footer switches to
+  `shortcuts.timerStudy` (no `R Reset`/presets claim) in study mode; Pomodoro
+  uses `shortcuts.timer` (includes `R Reset`). `completePhase` returns unchanged
+  when called before `isDue`, preventing premature full-target credit.
+- **Live totals:** `Model.liveExtraSeconds(state, now)` includes only focus-phase
+  segments (never a running break), trims them to `totalSec` when a target exists
+  (overdue timers show only earned time), and splits across logical days. It
+  feeds `liveTodaySeconds`, `weekDays`, `monthCalendar`, `yearMonths` and
+  `streak`, so Day/Week/Month/Year and streak agree while a session is running
+  or paused. Pomodoro break time is excluded from focus totals.
 - FocusOverlay renders a large centered card by default (about 1120x760 max)
   with a persisted `ui.fullscreen` flag toggled by the Full screen button or
   `F`; the outer overlay is a dim scrim around the card. The bottom
-  `shortcutsBar` displays `shortcuts.<view>` from `i18n/en.json` for every page.
+  `shortcutsBar` displays `shortcuts.<view>` (or `shortcuts.timerStudy` on the
+  study Timer page) from `i18n/en.json`.
 - Key routing: `keyCatcher` owns global keys when the overlay is open:
   `Escape` hides/returns, `Ctrl+1..6` switches pages, `F` toggles fullscreen,
   `Space` toggles the timer, and the active view's `handleKey(event)` runs first
-  (`RoomView`: M/R/C/1-3; `StatsView`: tabs/months/year Enter; `SoundsView`:
-  row-aware arrows, Shift+arrows/±, Enter, Del, A; `TasksView`/`HabitsView`:
-  arrows, Enter, E, N, Delete, S subtask; `SettingsView`: wheel/arrow scroll).
-  Each view also gets a `returnFocus` callback that restores `keyCatcher`.
-  `card` has a fallback key handler for Tab/Escape/Ctrl+1-6/F when a Settings
-  control owns focus, and Settings buttons set `focusable: true`
-  (`activeFocusOnTab`), inputs set `activeFocusOnTab: true` with select-all on
-  focus, `NumberField.field.activeFocusOnTab: true`, and `ValueSlider` implements
-  its own arrow/Page/Home/End handling with a visible focus border. Qt's native
-  Tab traversal moves between those controls; Enter/Space activate a focused
-  Button, so Space does not start the timer while a Settings control is focused.
+  (`RoomView`: M/R/C/1-3; `StatsView`: tabs/months/year Enter, Up/Down only on
+  Month; `SoundsView`: row-aware arrows, Shift+arrows/±, Enter, Del, A, M
+  master, S stop-all, R restore; `TasksView`/`HabitsView`: arrows, Enter, E, N,
+  Delete only (not Backspace), S subtask, Left/Right collapse/expand in Tasks;
+  `SettingsView`: wheel/arrow scroll). Each view gets a `returnFocus` callback
+  restoring `keyCatcher`. `card` has a fallback handler for Tab/Escape/Ctrl+1-6/F
+  and forwards Up/Down/PageUp/PageDown to the active view when a Settings
+  control owns focus, so arrow scrolling still works on a focused Button.
+  Settings buttons set `focusable: true` (`activeFocusOnTab`), inputs set
+  `activeFocusOnTab: true` with select-all on focus,
+  `NumberField.field.activeFocusOnTab: true`, and `ValueSlider` implements its
+  own arrows/Page/Home/End with a focus border. Qt Tab traversal moves between
+  controls; `SettingsView.focusedItem` binds `Window.window.activeFocusItem` and
+  `ensureFocusVisible()` scrolls the focused control into the viewport (tested
+  to page through and wrap all controls). Enter/Space activate a focused Button
+  rather than toggling the timer. Clicks on non-focusable rows/cards/buttons call
+  `focusRoom()` to clear lingering text-input focus; add/save actions defer
+  `returnFocus` with `Qt.callLater` so the accepting Return key cannot also
+  toggle the selected card/task. The task add field accepts Escape
+  (`event.accepted = true`) and clears `parentId`; editing selects the full
+  existing text after the model binding settles (`Qt.callLater(...selectAll())`)
+  so typing replaces instead of appending.
 - Smooth scrolling: every vertical `Flickable` uses Omarchy's `WheelScroll` with
   `Style.touchpadScrollFactor` (3.0) and a deliberate `stepHeight`; volume drags
   are separate MouseAreas and wheels over cards only scroll.
-- Stats: `Model.yearMonths` returns 12 months each with `{month, secs, offset,
-  days}` so Year tiles render a mini 7-column calendar heatmap (today outlined,
-  blank padding dimmed). `Service.showStatsMonth(year, month)` computes the
-  month offset and switches `statsTab` to `month`; key handling selects a month
-  tile and opens it with Enter.
-- Settings Appearance: `settings.appearance = { accent: "theme"|"warning"|"urgent"|"custom", customAccent: "#rrggbb" (3-digit expanded), glow: 0..100, opacity: 55..100, eqVisualizer: bool, eqIntensity: 0..100 }`. Defaults follow the theme (`theme`, glow 55, opacity 98, visualizer true, intensity 55). `Model.setAppearance` validates/merges, `resetAppearance` restores defaults. `Service.accentColor`, `glowFactor`, `surfaceAlpha`, `eqIntensity` and `visualizerActive` expose derived values; `EqVisualizer` stops painting when `Style.reduceMotion` is true, uses a 45 ms timer, and is mounted only while the overlay is open or committed. More Settings controls (app/site blocking, goal, day reset, DND, notifications, break overlay, auto audio) are all keyboard reachable.
-- Audio library and streams: `Model.SOUND_IDS` lists 16 built-ins. Custom streams are sanitized from YouTube watch/youtu.be/live/shorts/embed URLs to canonical `https://www.youtube.com/watch?v=<id>` (6–20 char ID; 8 max; duplicates rejected; labels sanitized), and stored in `settings.customStreams` with generated IDs `ytN` from `nextId`. `addCustomStream` adds a 60% volume and enables sound; `removeSound` deletes volume/stream or hides a built-in in `hiddenSounds`; `restoreHiddenSounds` clears hidden entries. Built-in cards keep stable order; custom cards append.
-- Audio runtime: `Service.audioActive = ready && settings.soundEnabled && audioStarted`. `audioStarted` is set by explicit sound interactions (`setSoundEnabled(true)`, `setSoundVolume > 0`, `addCustomStream`), by auto-start when entering a focus running/paused session if `autoStartAudio` is true and `soundEnabled` is true, and on load only if `autoStartAudio && isFocusSession && soundEnabled`; timer pause/stop/finish/commit never changes it. `stopAllAudio()` calls `setSoundEnabled(false)` (stopping helper and showing Sound off consistently); clicking a card while stopped re-enables/plays its saved volume; `SoundsView.toggleMaster` toggles against `audioActive`. `Service.setAutoStartAudio` does not immediately start audio; entering focus triggers it. Volume changes persist debounced (150 ms) while timer commits persist immediately.
-- Audio helper: `bin/omafocus-audio` validates/clamps the mixer message (`master`, `muted`, `sounds`, optional `streams` ≤ 8 with canonical URLs), resolves bundled loops safely under `sounds/` and creates one `mpv` per active sound. Local loops use `--loop-file=inf`. Streams use `--no-video --no-terminal --really-quiet --ytdl=yes --ytdl-format=bestaudio/best --no-resume-playback` plus `--input-ipc-server=<private temp socket>`; volume changes on an existing stream send `set_property volume` JSON over that socket (`send_mpv_volume`, 0.25 s bounded connect retry) and keep the same mpv PID; local loops still restart on volume change. Helper stderr errors surface as `Service.audioError` on the Sounds page. EOF/SIGTERM cleans children and IPC sockets; stale marker processes are reaped by identity on next start. `mpv` + `yt-dlp` are external runtime tools; the plugin itself performs no network calls.
+- Stats: `Model.yearMonths` returns 12 months each with
+  `{month, secs, offset, days}` so Year tiles render a mini 7-column calendar
+  heatmap (today outlined, blank padding dimmed). `Service.showStatsMonth(year,
+  month)` computes the month offset and switches `statsTab` to `month`; key
+  handling selects a month tile and opens it with Enter. Up/Down no longer
+  mutates hidden `monthOffset` on Day/Week tabs.
+- Settings Appearance: `settings.appearance = { accent: "theme"|"warning"|"urgent"|"custom", customAccent: "#rrggbb" (3-digit expanded), glow: 0..100, opacity: 55..100, eqVisualizer: bool, eqIntensity: 0..100 }`.
+  Defaults follow the theme (`theme`, glow 55, opacity 98, visualizer true,
+  intensity 55). `Model.setAppearance` validates/merges, `resetAppearance`
+  restores defaults. `Service.accentColor`, `glowFactor`, `surfaceAlpha`,
+  `eqIntensity` and `visualizerActive` expose derived values; `EqVisualizer`
+  stops painting when `Style.reduceMotion` is true, uses a 45 ms timer, and is
+  mounted only while the overlay is open or committed. Custom accent keeps an
+  `accentDirty` draft so clicking Save (which first focuses the button and fires
+  the input's focus-loss binding) cannot wipe the typed value; invalid input
+  keeps the draft and shows an error, valid input normalizes and saves. Goal
+  hours field caps at the model's 12 h limit. Domain input is validated with
+  `Model.sanitizeDomain`; invalid/duplicate/200-limit entries show inline errors
+  instead of clearing silently. All Settings controls are keyboard reachable.
+- Audio library and streams: `Model.SOUND_IDS` lists 16 built-ins. Custom
+  streams are sanitized from YouTube watch/youtu.be/live/shorts/embed URLs
+  (uppercase http/https scheme accepted, fragments stripped) to canonical
+  `https://www.youtube.com/watch?v=<id>` (6–20 char ID; 8 max; duplicate
+  IDs/URLs rejected; labels sanitized) and stored in `settings.customStreams`
+  with generated IDs `ytN` from `nextId`. Default labels use `nextStreamLabel`
+  so deleting/adding links never duplicates names. `addCustomStream` adds a 60%
+  volume and enables sound; `removeSound` deletes volume/stream or hides a
+  built-in in `hiddenSounds`; `restoreHiddenSounds` clears hidden entries.
+  Built-in cards keep stable order; custom cards append; grid columns avoid a
+  lone orphan card on wide screens.
+- Sounds keyboard: arrows select (row-aware), `Shift+↑/↓` or `+/-` volume ±5,
+  `Enter` toggles, `Del` removes, `A` focuses link input, `M` toggles Sound,
+  `S` stops all audio, `R` restores removed built-ins (when any). Invalid,
+  duplicate and max-stream links get specific error messages and keep the input
+  focused. A stream/helper child that exits unexpectedly is reported on the
+  error line.
+- Audio runtime: `Service.audioActive = ready && settings.soundEnabled &&
+  audioStarted`. `audioStarted` is set by explicit sound interactions
+  (`setSoundEnabled(true)`, valid-ID `setSoundVolume > 0`, `addCustomStream`),
+  by auto-start when entering a focus running/paused session if
+  `autoStartAudio` is true and `soundEnabled` is true, and on load only if
+  `autoStartAudio && isFocusSession && soundEnabled`; timer
+  pause/stop/finish/commit never changes it. `stopAllAudio()` calls
+  `setSoundEnabled(false)`; clicking a card while stopped re-enables/plays its
+  saved volume; `SoundsView.toggleMaster` toggles against `audioActive`.
+  Invalid sound IDs are rejected before enabling audio. `AudioController.helperEnv`
+  includes `PATH=/usr/local/bin:/usr/bin:/bin` so mpv can find `yt-dlp`; it caps
+  active sound keys at 64, treats master volume 0 as no active children, and
+  resets restart backoff (1→2→…→30 s) only after a 10 s stable helper run
+  (`stableTimer`). `playChime()` is gated only by `settings.notify` and is
+  independent of ambient `soundEnabled`.
+- Audio helper: `bin/omafocus-audio` validates/clamps the mixer message
+  (`master`, `muted`, `sounds`, optional `streams` ≤ 8 with canonical URLs),
+  resolves bundled loops safely under `sounds/` and creates one `mpv` per active
+  sound. Local loops use `--loop-file=inf`. Streams use `--no-video --no-terminal
+  --really-quiet --ytdl=yes --ytdl-format=bestaudio/best --no-resume-playback`
+  plus `--input-ipc-server=<private temp socket>`; volume changes on an existing
+  stream send `set_property volume` JSON over that socket (`send_mpv_volume`,
+  0.25 s bounded connect retry) and keep the same mpv PID; local loops still
+  restart on volume change. The stdin reader uses `select` with a 0.4 s timeout
+  and `AudioEngine.supervise()`: unexpected mpv exits are removed and reported
+  once to stderr (`stream/sound <id> stopped (exit N)`) surfacing as
+  `Service.audioError`; spawn failures also write a bounded stderr line.
+  SIGTERM during startup cleanup re-raises `_Stop`, and EOF/SIGTERM cleans
+  children and IPC sockets; stale marker processes are reaped by identity on
+  next start. `mpv` + `yt-dlp` are external runtime tools; the plugin itself
+  performs no network calls.
 - Commitment is flexible: `Model.setCommitment` arms before start or while
-  idle/running/paused and no longer requires a Total Timer target
-  (`totalSec == 0` is valid). Once started (`commitment.startedAt > 0`),
-  `Service.committed` is true even while the timer is paused or between
-  stop/save segments, so shields stay up. Disarming is allowed only before a
-  commitment starts; running/paused/started commitments end via hold-Esc.
-  Space in a committed session pauses/saves Total Timer (finishing the
-  segment, keeping commitment active) or pauses/resumes Pomodoro. The lock
-  screen shows study elapsed as today's live total, Pomodoro remaining time,
-  PAUSED/FOCUSING state, and notes that time is kept. Hold Esc 10 s abandons:
-  active segments' elapsed seconds are credited to Stats as abandoned (pause
-  gaps excluded) and Pomodoro cycles are not incremented; if the session was
-  already saved between pause segments, no empty session is appended.
-  `normalizeCommitment` preserves paused/started commitment across restart.
+  idle/running/paused and does not require a Total Timer target (`totalSec == 0`
+  is valid). Once started (`commitment.startedAt > 0`), `Service.committed` is
+  true even while paused or between stop/save segments, so shields stay up.
+  Disarming is allowed only before commitment starts; running/paused/started
+  commitments end via hold-Esc. Space in a committed session pauses/saves Total
+  Timer (keeping commitment active) or pauses/resumes Pomodoro. Hold Esc 10 s
+  abandons: active segments' elapsed seconds are credited as abandoned (pause
+  gaps excluded) and Pomodoro cycles are not incremented. `LockController`
+  cancels a held Esc when the shield's keyCatcher loses active focus,
+  `ownsKeyboard` drops, `focusedScreen` changes, or commitment clears.
 - `Service.isFocusBlocking` is focus running OR paused OR a started commitment
   even between saved segments; app and site blocking stay active while paused
   and clear on breaks/end. DND follows running focus only (restored while paused).
   DND hold (`state.dndHold`) is persisted before changing DND and restored/cleared
-  on startup; controller failures retry with bounded backoff.
+  on startup. `NotifyController` runs `omarchy-shell` with explicit environment
+  (`HOME`, `OMARCHY_PATH`, `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`,
+  `DBUS_SESSION_BUS_ADDRESS`, `PATH`) and resets `currentDnd = -1` before each
+  query so a silent reply cannot reuse stale state; verified end-to-end against
+  a fake shell that rejects commands without `OMARCHY_PATH`. `BlockController`
+  calls `hideExistingBlocked()` on every blocking reconcile (so adding a blocked
+  app mid-session hides its existing window), separates async
+  `refreshToplevels()` from the follow-up read with 120 ms/220 ms settle timers,
+  and only forgets a closing address after it is confirmed gone/hidden or older
+  than 5 s.
 - Timer credit caps target/due moments when the shell wakes late (segments are
   trimmed to target before day-splitting); session record endedAt uses the actual
-  due time.
+  due time. `completePhase` no-ops before due; `reset` credits a due block before
+  resetting. `normalizeSegments` prevents overlap double-counting after clock
+  rollback and keeps the newest 512 segments.
 - Hard lock: Quickshell `ShortcutInhibitor` on the focused shield + per-monitor
   `WlrLayer.Overlay` shields with `WlrKeyboardFocus.Exclusive`; held Esc for
   10,000 ms calls `abandonCommitment()`. Live config previously had one universal
@@ -121,6 +225,17 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 - Sites: helper installed once to `/usr/local/bin/omafocus-hosts`; plugin
   invokes `/usr/bin/timeout 120 /usr/bin/pkexec <helper> --set ...|--clear`.
   `/etc/hosts` is bypassed by DoH/VPN/cache; helper writes IPv4+IPv6 entries.
+  The helper rejects an update whose projected temporary file exceeds 1 MiB
+  before replacing `/etc/hosts`, and `HostsBlock.refreshStatus()` clears stale
+  helper errors.
+- Persistence: `Service` keeps a `writerTimedOut` flag so the timeout message
+  survives the SIGKILL exit; legacy read failure is nonfatal; successful state
+  writes clear the error. A failed write with no further edit still needs a
+  later action to retry, and the 150 ms edit debounce is not flushed during
+  destruction (documented residual).
+- `omafocus-state` writes atomically with `0700`/`0600` and reads with
+  `ensure_ascii=False`, so valid multibyte UTF-8 state cannot expand past the
+  service's 1 MiB stdout bound on read.
 - All QML `Text` uses `textFormat: Text.PlainText`; no hardcoded hex; animations
   use `Style.duration`; `Plain` helper strips controls/`<>&` before host sinks.
 - No plugin network/accounts/telemetry/daemon/SQLite/new packages. Root boundary

@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import select
 import shutil
 import signal
 import socket
@@ -279,6 +280,10 @@ class AudioEngine:
         try:
             proc = spawn_player(cmd)
         except OSError:
+            try:
+                os.write(2, ("omafocus-audio: could not start mpv for %s\n" % sound_id).encode("utf-8"))
+            except OSError:
+                pass
             return
         self.children[sound_id] = {
             "proc": proc,
@@ -292,6 +297,30 @@ class AudioEngine:
         entry = self.children.pop(sound_id, None)
         if entry is not None:
             stop_child(entry["proc"])
+
+    def supervise(self):
+        """Reap unexpected child exits and report a bounded diagnostic."""
+        for sound_id in list(self.children):
+            entry = self.children.get(sound_id)
+            if entry is None:
+                continue
+            proc = entry["proc"]
+            try:
+                code = proc.poll()
+            except OSError:
+                code = -1
+            if code is None:
+                continue
+            try:
+                proc.wait(timeout=0)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            del self.children[sound_id]
+            label = ("stream %s" if entry.get("stream") else "sound %s") % sound_id
+            try:
+                os.write(2, ("omafocus-audio: %s stopped (exit %d)\n" % (label, code)).encode("utf-8"))
+            except OSError:
+                pass
 
     def sync(self, state):
         desired = self.desired_sounds(state)
@@ -533,16 +562,51 @@ def run(sounds_dir, stream=None, cleanup_stale=True):
     if cleanup_stale:
         try:
             cleanup_stale_players(sounds_dir, uid=engine.uid, exclude=(), mpv=engine.mpv)
+        except _Stop:
+            raise
         except Exception:
             pass
     try:
-        while True:
-            line = read_bounded_line(stream)
-            if line is None:
-                break
-            if line is False:
-                continue
-            process_line(line, engine)
+        fd = -1
+        try:
+            fd = stream.fileno()
+        except (AttributeError, OSError, ValueError):
+            fd = -1
+        if isinstance(fd, int) and fd >= 0:
+            buf = bytearray()
+            skipping = False
+            while True:
+                ready = select.select([fd], [], [], 0.4)[0]
+                if not ready:
+                    engine.supervise()
+                    continue
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                buf.extend(chunk)
+                while True:
+                    idx = buf.find(b"\n")
+                    if idx < 0:
+                        if len(buf) > MAX_LINE:
+                            buf.clear()
+                            skipping = True
+                        break
+                    line = bytes(buf[:idx])
+                    del buf[:idx + 1]
+                    if skipping:
+                        skipping = False
+                        continue
+                    if len(line) > MAX_LINE:
+                        continue
+                    process_line(line, engine)
+        else:
+            while True:
+                line = read_bounded_line(stream)
+                if line is None:
+                    break
+                if line is False:
+                    continue
+                process_line(line, engine)
     finally:
         _CLEANING = True
         try:

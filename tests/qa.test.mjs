@@ -77,7 +77,7 @@ test('service owns state and helpers; controllers cover lock, blocking, audio an
   assert.ok(!service.includes('FileView'), 'service must not use FileView for private state')
   assert.ok(!service.includes('StdioCollector'), 'no unbounded StdioCollector')
   assert.ok(service.includes('stdinEnabled: true'), 'state writer uses line-framed stdin')
-  for (const token of ['addCustomStream', 'removeSound', 'setAppearanceValue', 'showStatsMonth', 'visualizerActive', 'accentColor', 'surfaceAlpha', 'glowFactor', 'root.setSoundEnabled(false)']) {
+  for (const token of ['addCustomStream', 'removeSound', 'setAppearanceValue', 'showStatsMonth', 'visualizerActive', 'accentColor', 'surfaceAlpha', 'glowFactor', 'root.setSoundEnabled(false)', 'writerTimedOut', 'ignoring unreadable legacy state', '!root.state.settings.notify', 'if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(key)) return']) {
     assert.ok(service.includes(token), `Service missing ${token}`)
   }
   const commitBody = service.slice(service.indexOf('function commit('), service.indexOf('function refreshNow'))
@@ -150,18 +150,19 @@ test('minimal navigation catalog covers every page and new ambient sounds', () =
   assert.equal(catalog['mode.study'], 'Total Timer')
   assert.equal(catalog['nav.pomodoro'], undefined)
   assert.equal(catalog['nav.room'], undefined)
-  for (const key of ['sound.thunderstorm', 'sound.piano', 'sound.guitar', 'sound.ocean', 'sound.forest', 'sound.chimes', 'sound.lofi-study', 'sound.lofi-night', 'sounds.addStream', 'sounds.invalidStream', 'sounds.restore', 'timer.rollover', 'settings.appearance', 'settings.resetAppearance']) {
+  for (const key of ['sound.thunderstorm', 'sound.piano', 'sound.guitar', 'sound.ocean', 'sound.forest', 'sound.chimes', 'sound.lofi-study', 'sound.lofi-night', 'sounds.addStream', 'sounds.invalidStream', 'sounds.restore', 'timer.rollover', 'timer.resetDone', 'shortcuts.timerStudy', 'sounds.duplicateStream', 'sounds.maxStreams', 'settings.appearance', 'settings.resetAppearance']) {
     assert.equal(typeof catalog[key], 'string', `${key} missing`)
   }
   for (const id of pages) assert.equal(typeof catalog[`shortcuts.${id}`], 'string', `shortcuts.${id} missing`)
   const soundsView = qmlByName['views/SoundsView.qml']
   assert.ok(soundsView.includes('Flow'), 'sounds should use the card grid Flow')
   assert.ok(!soundsView.includes('ListView'), 'sounds should not be a list view')
-  for (const token of ['"piano"', '"guitar"', '"thunderstorm"', '"lofi-study"', '"lofi-night"', 'WheelScroll', 'handleKey', 'Qt.Key_Up', 'Qt.Key_Down', 'Qt.Key_Left', 'Qt.Key_Right', 'Qt.Key_Return', 'Qt.Key_Delete', 'Qt.ShiftModifier', 'addStream', 'deleteSound', 'restoreHiddenSounds', 'selected: view.audioActive', 'setSoundEnabled(!view.audioActive)']) {
+  assert.ok(!soundsView.includes('Qt.Key_Backspace'), 'SoundsView must not delete with Backspace')
+  for (const token of ['"piano"', '"guitar"', '"thunderstorm"', '"lofi-study"', '"lofi-night"', 'WheelScroll', 'handleKey', 'Qt.Key_Up', 'Qt.Key_Down', 'Qt.Key_Left', 'Qt.Key_Right', 'Qt.Key_Return', 'Qt.Key_Delete', 'Qt.ShiftModifier', 'addStream', 'deleteSound', 'restoreHiddenSounds', 'selected: view.audioActive', 'setSoundEnabled(!view.audioActive)', 'Qt.Key_M', 'Qt.Key_S', 'Qt.Key_R', 'sounds.duplicateStream', 'sounds.maxStreams']) {
     assert.ok(soundsView.includes(token), `SoundsView missing ${token}`)
   }
   const room = qmlByName['views/RoomView.qml']
-  for (const token of ['mode.study', 'mode.pomodoro', 'chooseMode', 'commitmentArmed', 'todayFocusSec', 'dailyGoalSec', 'resetPill', 'handleKey', 'Qt.Key_R', 'Qt.Key_M', 'timer.rollover', 'if (!view.study) view.service.reset()']) {
+  for (const token of ['mode.study', 'mode.pomodoro', 'chooseMode', 'commitmentArmed', 'todayFocusSec', 'dailyGoalSec', 'resetPill', 'handleKey', 'Qt.Key_R', 'Qt.Key_M', 'timer.rollover', 'function resetPomodoro()', 'view.resetPomodoro()', 'timer.resetDone']) {
     assert.ok(room.includes(token), `RoomView missing ${token}`)
   }
 })
@@ -173,11 +174,13 @@ test('windowed shell, editable tasks/habits and editable settings are present', 
   }
   assert.ok(overlay.includes('width: root.fullscreen ? parent.width :'))
   const tasks = qmlByName['views/TasksView.qml']
-  for (const token of ['renameTask', 'editingId', 'handleKey', 'WheelScroll', 'Qt.Key_E', 'Qt.Key_N', 'Qt.Key_S']) assert.ok(tasks.includes(token), `TasksView missing ${token}`)
+  for (const token of ['renameTask', 'editingId', 'handleKey', 'WheelScroll', 'Qt.Key_E', 'Qt.Key_N', 'Qt.Key_S', 'Qt.Key_Left', 'Qt.Key_Right', 'Qt.callLater']) assert.ok(tasks.includes(token), `TasksView missing ${token}`)
+  assert.ok(!tasks.includes('Qt.Key_Backspace'), 'TasksView must not delete with Backspace')
   const habits = qmlByName['views/HabitsView.qml']
-  for (const token of ['renameHabit', 'editingId', 'handleKey', 'WheelScroll', 'Qt.Key_E', 'Qt.Key_N']) assert.ok(habits.includes(token), `HabitsView missing ${token}`)
+  for (const token of ['renameHabit', 'editingId', 'handleKey', 'WheelScroll', 'Qt.Key_E', 'Qt.Key_N', 'Qt.callLater']) assert.ok(habits.includes(token), `HabitsView missing ${token}`)
+  assert.ok(!habits.includes('Qt.Key_Backspace'), 'HabitsView must not delete with Backspace')
   const settings = qmlByName['views/SettingsView.qml']
-  for (const token of ['NumberField', 'setDayResetMin', 'setGoalHours', 'settings.dayReset', 'settings.appearance', 'ValueSlider', 'setAccent', 'applyCustomAccent', 'WheelScroll', 'handleKey', 'field.activeFocusOnTab: true', 'onActiveFocusChanged: if (activeFocus) selectAll()']) {
+  for (const token of ['NumberField', 'setDayResetMin', 'setGoalHours', 'settings.dayReset', 'settings.appearance', 'ValueSlider', 'setAccent', 'applyCustomAccent', 'WheelScroll', 'handleKey', 'field.activeFocusOnTab: true', 'onActiveFocusChanged: if (activeFocus) selectAll()', 'accentDirty', 'domainError', 'ensureFocusVisible']) {
     assert.ok(settings.includes(token), `SettingsView missing ${token}`)
   }
   assert.ok(!settings.includes('focusable: false'), 'Settings controls must be Tab-focusable for mouse-free use')
@@ -256,6 +259,64 @@ test('hygiene: no symlinks, no binaries over budget, no pycache, no network', ()
   }
   const model = readRepoFile('Model.js')
   assert.doesNotMatch(model, /fetch\(|XMLHttpRequest|WebSocket|curl|wget/, 'Model must stay pure; only URL validation strings are allowed')
+})
+
+test('controllers pass required environments and hardening fixes are wired', () => {
+  const notify = qmlByName['controllers/NotifyController.qml']
+  for (const token of ['"OMARCHY_PATH":', '"XDG_RUNTIME_DIR":', '"WAYLAND_DISPLAY":', '"PATH":', 'root.currentDnd = -1']) {
+    assert.ok(notify.includes(token), `NotifyController missing ${token}`)
+  }
+  const audio = qmlByName['controllers/AudioController.qml']
+  for (const token of ['"PATH":', 'i < 64', 'stableTimer', 'onTriggered: root.restartDelay = 1000']) {
+    assert.ok(audio.includes(token), `AudioController missing ${token}`)
+  }
+  const startBody = audio.slice(audio.indexOf('onStarted: function() {'), audio.indexOf('onExited: function(code) {'))
+  assert.ok(!startBody.includes('restartDelay = 1000'), 'AudioController must not reset backoff on every spawn')
+  const lock = qmlByName['controllers/LockController.qml']
+  assert.ok(lock.includes('if (!activeFocus && root.holding) root.cancelHold()'))
+  const block = qmlByName['controllers/BlockController.qml']
+  for (const token of ['refreshSettle', 'closeSettle', 'hideExistingBlocked()']) {
+    assert.ok(block.includes(token), `BlockController missing ${token}`)
+  }
+  assert.ok(block.includes('if (now - Number(root.closing[addr] || 0) < 5000)'), 'BlockController must not clear unconfirmed closing windows immediately')
+  const hostsBlock = qmlByName['controllers/HostsBlock.qml']
+  assert.ok(hostsBlock.includes('root.lastError = ""'), 'HostsBlock refresh must clear stale helper error')
+  assert.ok(readRepoFile('bin/omafocus-hosts').includes('would exceed'), 'hosts helper must bound projected output')
+  assert.ok(readRepoFile('bin/omafocus-state').includes('ensure_ascii=False'), 'state helper must not expand UTF-8 on read')
+  const audioHelper = readRepoFile('bin/omafocus-audio')
+  for (const token of ['def supervise', 'select.select', 'stream %s', 'except _Stop:']) {
+    assert.ok(audioHelper.includes(token), `audio helper missing ${token}`)
+  }
+  const audioTest = readRepoFile('tests/test_audio_helper.py')
+  assert.ok(audioTest.lastIndexOf('if __name__ == "__main__"') > audioTest.indexOf('class StreamTests'), 'direct audio test run must include StreamTests')
+})
+
+test('Settings and views keep keyboard, validation and focus fixes', () => {
+  const settings = qmlByName['views/SettingsView.qml']
+  for (const token of ['Window.window', 'focusedItem', 'ensureFocusVisible', 'accentDirty', 'domainError', 'settings.domainInvalid', 'Model.sanitizeDomain', 'Model.MAX_DOMAINS', 'if (top < viewTop + Style.space(6))']) {
+    assert.ok(settings.includes(token), `SettingsView missing ${token}`)
+  }
+  const tasks = qmlByName['views/TasksView.qml']
+  assert.ok(tasks.includes('Keys.onEscapePressed: function(event)'), 'task add field must accept Escape')
+  assert.ok(tasks.includes('Qt.callLater(view.restoreFocus)'), 'task add/edit must defer focus restore')
+  assert.ok(tasks.includes('function focusRoom()'), 'TasksView must clear input focus on row/button clicks')
+  const habits = qmlByName['views/HabitsView.qml']
+  assert.ok(habits.includes('Qt.callLater(view.restoreFocus)'), 'habit add/edit must defer focus restore')
+  assert.ok(habits.includes('function focusRoom()'), 'HabitsView must clear input focus on row/button clicks')
+  const sounds = qmlByName['views/SoundsView.qml']
+  assert.ok(sounds.includes('function focusRoom()'), 'SoundsView must clear input focus on card/control clicks')
+  assert.ok(sounds.includes('Qt.callLater(function() {'), 'SoundsView addStream must defer focus restore')
+  assert.ok(sounds.includes('Model.sanitizeYouTubeUrl'), 'SoundsView must validate links before clearing')
+  const overlay = qmlByName['FocusOverlay.qml']
+  assert.ok(overlay.includes('event.key === Qt.Key_Up || event.key === Qt.Key_Down'), 'card key fallback must be limited to navigation keys')
+  assert.ok(overlay.includes('shortcuts.timerStudy'), 'FocusOverlay must use study-specific timer footer')
+  const room = qmlByName['views/RoomView.qml']
+  for (const token of ['function resetPomodoro()', 'timer.resetDone', 'opacity: view.modeLocked ? 0.55 : 1.0']) {
+    assert.ok(room.includes(token), `RoomView missing ${token}`)
+  }
+  const stats = qmlByName['views/StatsView.qml']
+  const upBlock = stats.slice(stats.indexOf('if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {'), stats.indexOf('if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {') + 300)
+  assert.ok(upBlock.includes('view.tab === "month"'), 'Stats Up/Down must only shift month on Month tab')
 })
 
 test('helper suites pass and plugin validates', () => {

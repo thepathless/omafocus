@@ -25,7 +25,8 @@ var MAX_HABITS = 100
 var MAX_HABIT_DATES = 4000
 var MAX_DAYS = 4000
 var MAX_SESSIONS = 2000
-var MAX_SEGMENTS = 64
+var MAX_SEGMENTS = 512
+var MAX_NEXT_ID = 9007199254740990
 var MAX_LABEL = 120
 var MAX_DOMAINS = 200
 var MAX_APPS = 200
@@ -37,7 +38,10 @@ var DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 var ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/
 
 function toMs(now) {
-  if (now instanceof Date) return now.getTime()
+  if (now instanceof Date) {
+    var t = now.getTime()
+    return isFinite(t) ? t : Date.now()
+  }
   var n = Number(now)
   return isFinite(n) ? n : Date.now()
 }
@@ -134,7 +138,7 @@ function sanitizeApp(value) {
 function safeId(value, fallbackPrefix) {
   var s = String(value === undefined || value === null ? "" : value)
   if (/^[A-Za-z0-9_-]{1,48}$/.test(s)) return s
-  return fallbackPrefix || "x"
+  return fallbackPrefix === undefined ? "x" : String(fallbackPrefix)
 }
 
 function presetOrder() { return PRESET_ORDER.slice() }
@@ -182,7 +186,6 @@ function defaultSettings() {
     preset: "classic",
     mode: "study",
     autoStart: false,
-    studyTargetSec: 0,
     dailyGoalSec: 7200,
     dayResetMin: 0,
     dnd: true,
@@ -209,7 +212,7 @@ function defaultSession(now, settings) {
     phase: "focus",
     status: "idle",
     preset: preset,
-    totalSec: s.mode === "study" ? s.studyTargetSec : PRESETS[preset].focusSec,
+    totalSec: s.mode === "study" ? 0 : PRESETS[preset].focusSec,
     task: "",
     segments: []
   }
@@ -235,25 +238,36 @@ function defaultState(now) {
 
 function normalizeSegments(raw, now) {
   if (!Array.isArray(raw)) return []
-  var out = []
-  var max = Math.min(raw.length, MAX_SEGMENTS)
-  for (var i = 0; i < max; i++) {
+  var stamp = toMs(now)
+  var items = []
+  for (var i = 0; i < raw.length && items.length < MAX_SEGMENTS * 2; i++) {
     var seg = raw[i]
     if (!seg || typeof seg !== "object") continue
-    var start = safeNumber(seg.startMs, 0)
-    var end = safeNumber(seg.endMs, 0)
-    if (start <= 0 || start > now + 86400000) continue
+    var start = Math.floor(safeNumber(seg.startMs, 0))
+    var end = Math.floor(safeNumber(seg.endMs, 0))
+    if (start <= 0 || start > stamp + 86400000) continue
+    if (end > stamp + 86400000) end = Math.floor(stamp)
     if (end > 0 && end < start) continue
-    if (end > now + 86400000) end = now
-    out.push({ startMs: Math.floor(start), endMs: end > 0 ? Math.floor(end) : 0 })
+    items.push({ startMs: start, endMs: end > 0 ? end : 0 })
   }
-  // Only the last segment may be open.
-  for (var j = 0; j < out.length - 1; j++) {
-    if (out[j].endMs <= 0) out[j].endMs = out[j].startMs
+  items.sort(function (a, b) {
+    if (a.startMs !== b.startMs) return a.startMs - b.startMs
+    if (a.endMs === 0 && b.endMs !== 0) return 1
+    if (b.endMs === 0 && a.endMs !== 0) return -1
+    return a.endMs - b.endMs
+  })
+  var out = []
+  var lastEnd = 0
+  for (var j = 0; j < items.length; j++) {
+    var item = items[j]
+    var s = Math.max(item.startMs, lastEnd)
+    var e = item.endMs
+    if (e > 0 && e <= s) continue
+    if (out.length > 0 && out[out.length - 1].endMs === 0) out[out.length - 1].endMs = s
+    out.push({ startMs: s, endMs: e > 0 ? Math.max(e, s) : 0 })
+    lastEnd = e > 0 ? Math.max(e, s) : s
   }
-  if (out.length > 1 && out[0].endMs > 0 && out[out.length - 1].endMs === 0) {
-    // keep valid open tail
-  }
+  if (out.length > MAX_SEGMENTS) out = out.slice(out.length - MAX_SEGMENTS)
   return out
 }
 
@@ -297,12 +311,7 @@ function normalizeSession(raw, settings, now) {
   var phase = PHASES.indexOf(s.phase) !== -1 ? s.phase : "focus"
   if (mode === "study") phase = "focus"
   var status = STATUSES.indexOf(s.status) !== -1 ? s.status : "idle"
-  var totalSec
-  if (mode === "study") {
-    totalSec = clamp(Math.floor(safeNumber(s.totalSec, settings.studyTargetSec)), 0, MAX_TARGET_SECONDS)
-  } else {
-    totalSec = phaseDurationFor({ session: { preset: preset } }, phase)
-  }
+  var totalSec = mode === "study" ? 0 : phaseDurationFor({ session: { preset: preset } }, phase)
   var segments = normalizeSegments(s.segments, now)
   if (status === "idle") {
     segments = []
@@ -346,9 +355,15 @@ function sanitizeYouTubeUrl(raw) {
   var v = stripControls(raw).trim()
   if (!v || v.length > 500) return ""
   if (/[\s"'`<>\\]/.test(v)) return ""
+  var hash = v.indexOf("#")
+  if (hash !== -1) v = v.slice(0, hash)
   if (v.indexOf("//") === 0) v = "https:" + v
   else if (v.indexOf("://") === -1) v = "https://" + v
-  if (v.slice(0, 8) !== "https://") v = v.slice(0, 7) === "http://" ? "https://" + v.slice(7) : ""
+  var scheme = v.match(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//)
+  if (!scheme) return ""
+  var name = scheme[0].slice(0, -3).toLowerCase()
+  if (name !== "https" && name !== "http") return ""
+  v = "https://" + v.slice(scheme[0].length)
   if (!v) return ""
   var rest = v.slice(8)
   var slash = rest.indexOf("/")
@@ -381,20 +396,32 @@ function sanitizeYouTubeUrl(raw) {
   return "https://www.youtube.com/watch?v=" + id
 }
 
+function nextStreamLabel(streams) {
+  var used = Object.create(null)
+  for (var i = 0; i < streams.length; i++) {
+    used[String(streams[i] && streams[i].name || "").toLowerCase()] = true
+  }
+  var n = streams.length + 1
+  while (used[("youtube live " + n).toLowerCase()]) n++
+  return "YouTube live " + n
+}
+
 function normalizeCustomStreams(raw) {
   var out = []
   if (!Array.isArray(raw)) return out
-  var seen = {}
+  var seen = Object.create(null)
+  var seenUrls = Object.create(null)
   for (var i = 0; i < raw.length && out.length < MAX_CUSTOM_STREAMS; i++) {
     var item = raw[i]
     if (!item || typeof item !== "object") continue
     var id = String(item.id || "").toLowerCase()
     if (!ID_RE.test(id) || seen[id] || SOUND_IDS.indexOf(id) !== -1) continue
     var url = sanitizeYouTubeUrl(item.url)
-    if (!url) continue
+    if (!url || seenUrls[url]) continue
     var name = sanitizeText(item.name, MAX_LABEL)
-    if (!name) name = "YouTube live " + (out.length + 1)
+    if (!name) name = nextStreamLabel(out)
     seen[id] = true
+    seenUrls[url] = true
     out.push({ id: id, name: name, url: url })
   }
   return out
@@ -406,7 +433,6 @@ function normalizeSettings(raw) {
   out.preset = PRESETS[r.preset] ? r.preset : out.preset
   out.mode = MODES.indexOf(r.mode) !== -1 ? r.mode : out.mode
   out.autoStart = r.autoStart === true
-  out.studyTargetSec = safeInt(r.studyTargetSec, 0, 0, MAX_TARGET_SECONDS)
   out.dailyGoalSec = safeInt(r.dailyGoalSec, 7200, 0, MAX_TARGET_SECONDS)
   out.dayResetMin = safeInt(r.dayResetMin, 0, 0, 1439)
   out.dnd = r.dnd !== false
@@ -438,7 +464,7 @@ function normalizeSettings(raw) {
 
 function normalizeStringList(raw, max, fn) {
   var out = []
-  var seen = {}
+  var seen = Object.create(null)
   if (!Array.isArray(raw)) return out
   for (var i = 0; i < raw.length && out.length < max; i++) {
     var value = fn(raw[i])
@@ -475,6 +501,8 @@ function normalizeDays(raw) {
 function normalizeSessions(raw) {
   var out = []
   if (!Array.isArray(raw)) return out
+  var seen = Object.create(null)
+  var fallback = 0
   for (var i = 0; i < raw.length; i++) {
     var item = raw[i]
     if (!item || typeof item !== "object") continue
@@ -483,8 +511,13 @@ function normalizeSessions(raw) {
     if (start <= 0 || end < start) continue
     var mode = MODES.indexOf(item.mode) !== -1 ? item.mode : "pomodoro"
     var status = item.status === "abandoned" ? "abandoned" : "completed"
+    var id = safeId(item.id, "")
+    if (!id || seen[id]) {
+      do { fallback++; id = "s-import-" + fallback } while (seen[id])
+    }
+    seen[id] = true
     out.push({
-      id: safeId(item.id, "s"),
+      id: id,
       mode: mode,
       startedAt: Math.floor(start),
       endedAt: Math.floor(end),
@@ -501,7 +534,7 @@ function normalizeSessions(raw) {
 function normalizeTasks(raw) {
   var out = []
   var count = 0
-  var seenIds = {}
+  var seenIds = Object.create(null)
   var fallback = 0
   function nextFallback() {
     fallback++
@@ -516,7 +549,9 @@ function normalizeTasks(raw) {
       var text = sanitizeText(item.text, MAX_TASK_LENGTH)
       if (!text) continue
       var id = safeId(item.id, "")
-      if (!id || seenIds[id]) id = nextFallback()
+      if (!id || seenIds[id]) {
+        do { id = nextFallback() } while (seenIds[id])
+      }
       seenIds[id] = true
       count++
       var node = {
@@ -537,7 +572,7 @@ function normalizeTasks(raw) {
 
 function normalizeHabits(raw) {
   var out = []
-  var seen = {}
+  var seen = Object.create(null)
   if (!Array.isArray(raw)) return out
   for (var i = 0; i < raw.length && out.length < MAX_HABITS; i++) {
     var item = raw[i]
@@ -587,9 +622,9 @@ function normalizeCommitment(raw, session, now) {
   if (!active) return defaultCommitment()
   if (!session || session.phase !== "focus") return defaultCommitment()
   if (session.status !== "idle" && session.status !== "running" && session.status !== "paused") return defaultCommitment()
-  var startedAt = safeNumber(r.startedAt, 0)
+  var startedAt = Math.max(0, safeNumber(r.startedAt, 0))
   if (startedAt <= 0 && session.status !== "idle") startedAt = now
-  var targetEndsAt = safeNumber(r.targetEndsAt, 0)
+  var targetEndsAt = Math.max(0, safeNumber(r.targetEndsAt, 0))
   if (targetEndsAt <= 0 && startedAt > 0 && session.totalSec > 0) targetEndsAt = startedAt + session.totalSec * 1000
   return {
     active: true,
@@ -621,9 +656,7 @@ function migrateV1(raw, now) {
   if (status === "running") {
     var endsAt = safeNumber(raw.endsAt, 0)
     if (endsAt > 0) {
-      var remaining = clamp(Math.ceil((endsAt - now) / 1000), 0, totalSec)
-      var elapsed = totalSec - remaining
-      segments = [{ startMs: Math.max(0, now - Math.max(0, elapsed) * 1000), endMs: 0 }]
+      segments = [{ startMs: Math.max(0, Math.floor(endsAt) - totalSec * 1000), endMs: 0 }]
     } else {
       status = "paused"
       var rem = clamp(safeInt(raw.remainingSec, totalSec, 0, totalSec), 0, totalSec)
@@ -647,13 +680,42 @@ function migrateV1(raw, now) {
   if (status === "running" && base.session.segments.length === 0) {
     base.session.segments = [{ startMs: now, endMs: 0 }]
   }
-  var dayKey = DATE_RE.test(String(raw.todayKey || "")) ? String(raw.todayKey) : dateKey(now)
+  var dayKey = dateFromKey(String(raw.todayKey || "")) ? String(raw.todayKey) : dateKey(now)
   var focusSec = safeInt(raw.todayFocusSec, 0, 0, MAX_DAY_SECONDS)
   var sessions = safeInt(raw.todaySessions, 0, 0, 10000)
   if (focusSec > 0 || sessions > 0) {
     base.days[dayKey] = { focusSec: focusSec, sessions: sessions }
   }
   return base
+}
+
+function generatedNumber(id, prefix) {
+  var s = String(id || "")
+  if (s.indexOf(prefix) !== 0 || s.length <= prefix.length) return 0
+  var rest = s.slice(prefix.length)
+  if (!/^[0-9]{1,16}$/.test(rest)) return 0
+  var n = Number(rest)
+  return isFinite(n) && n >= 1 && n <= MAX_NEXT_ID ? Math.floor(n) : 0
+}
+
+function maxGeneratedNumber(state) {
+  var max = 0
+  function take(id, prefix) {
+    var n = generatedNumber(id, prefix)
+    if (n > max) max = n
+  }
+  function walkTasks(list) {
+    if (!Array.isArray(list)) return
+    for (var i = 0; i < list.length; i++) {
+      take(list[i].id, "t")
+      walkTasks(list[i].children)
+    }
+  }
+  walkTasks(state.tasks)
+  for (var h = 0; h < state.habits.length; h++) take(state.habits[h].id, "h")
+  for (var j = 0; j < state.sessions.length; j++) take(state.sessions[j].id, "s")
+  for (var k = 0; k < state.settings.customStreams.length; k++) take(state.settings.customStreams[k].id, "yt")
+  return max
 }
 
 function normalizeState(raw, now) {
@@ -665,7 +727,7 @@ function normalizeState(raw, now) {
   var session = normalizeSession(raw.session, settings, stamp)
   var out = {
     version: VERSION,
-    nextId: safeInt(raw.nextId, 1, 1, 1000000000),
+    nextId: safeInt(raw.nextId, 1, 1, MAX_NEXT_ID),
     completedSessions: safeInt(raw.completedSessions, 0, 0, 1000000),
     settings: settings,
     session: session,
@@ -678,6 +740,8 @@ function normalizeState(raw, now) {
     ui: normalizeUi(raw.ui)
   }
   if (!PRESETS[out.settings.preset]) out.settings.preset = base.settings.preset
+  var maxGenerated = maxGeneratedNumber(out)
+  if (maxGenerated >= out.nextId && maxGenerated < MAX_NEXT_ID) out.nextId = maxGenerated + 1
   if (out.nextId < 1) out.nextId = 1
   // Keep session.mode/stage consistent with settings defaults.
   out.session.preset = PRESETS[out.session.preset] ? out.session.preset : out.settings.preset
@@ -731,7 +795,7 @@ function progress(state, now) {
 function cycleDots(state) {
   var current = state || defaultState(Date.now())
   var every = presetConfig(current.session ? current.session.preset : current.preset).longEvery
-  var count = Math.max(0, Math.floor(Number(current.completedSessions) || 0))
+  var count = safeInt(current.completedSessions, 0, 0, 1000000)
   return count % every
 }
 
@@ -771,8 +835,7 @@ function start(state, now) {
   if (next.session.phase !== "focus" && next.session.mode === "study") next.session.phase = "focus"
   if (next.session.status === "idle") {
     next.session.segments = []
-    if (next.session.mode === "study") next.session.totalSec = clamp(next.settings.studyTargetSec || 0, 0, MAX_TARGET_SECONDS)
-    else next.session.totalSec = phaseDurationFor(next, next.session.phase)
+    next.session.totalSec = next.session.mode === "study" ? 0 : phaseDurationFor(next, next.session.phase)
   }
   var output = clone(next)
   openSegment(output.session, stamp)
@@ -806,11 +869,15 @@ function toggle(state, now) {
 function reset(state, now) {
   var current = normalizeState(state, now)
   if (current.commitment.active) return current
-  var next = clone(current)
+  if (current.session.mode !== "pomodoro") return current
+  var base = current
+  if (base.session.status === "running" && isDue(base, now)) base = completePhase(base, now)
+  var next = clone(base)
   next.session.status = "idle"
   next.session.segments = []
-  next.session.phase = next.session.mode === "study" ? "focus" : next.session.phase
-  next.session.totalSec = next.session.mode === "study" ? clamp(next.settings.studyTargetSec || 0, 0, MAX_TARGET_SECONDS) : phaseDurationFor(next, next.session.phase)
+  next.session.phase = "focus"
+  next.session.totalSec = phaseDurationFor(next, "focus")
+  next.completedSessions = 0
   return next
 }
 
@@ -822,7 +889,7 @@ function skip(state, now) {
   next.session.status = "idle"
   if (next.session.mode === "study") {
     next.session.phase = "focus"
-    next.session.totalSec = clamp(next.settings.studyTargetSec || 0, 0, MAX_TARGET_SECONDS)
+    next.session.totalSec = 0
     return next
   }
   if (next.session.phase === "focus") {
@@ -844,7 +911,7 @@ function setMode(state, mode, now) {
   next.session.phase = "focus"
   next.session.status = "idle"
   next.session.segments = []
-  next.session.totalSec = mode === "study" ? clamp(next.settings.studyTargetSec || 0, 0, MAX_TARGET_SECONDS) : phaseDurationFor(next, "focus")
+  next.session.totalSec = mode === "study" ? 0 : phaseDurationFor(next, "focus")
   return next
 }
 
@@ -863,16 +930,6 @@ function setPreset(state, preset, now) {
   return next
 }
 
-function setStudyTarget(state, seconds, now) {
-  var current = normalizeState(state, now)
-  if (current.session.status !== "idle" || current.commitment.active) return current
-  var next = clone(current)
-  next.settings.studyTargetSec = safeInt(seconds, 0, 0, MAX_TARGET_SECONDS)
-  if (next.session.mode === "study" && next.session.status === "idle") {
-    next.session.totalSec = next.settings.studyTargetSec
-  }
-  return next
-}
 
 function setTask(state, text, now) {
   var next = normalizeState(state, now)
@@ -1051,6 +1108,7 @@ function creditFocus(state, segments, focusSec, endedAt, mode, task, status, cou
 function completePhase(state, now) {
   var current = normalizeState(state, now)
   if (current.session.status !== "running") return current
+  if (!isDue(current, now)) return current
   var stamp = toMs(now)
   var next = clone(current)
   var prevPhase = next.session.phase
@@ -1084,7 +1142,7 @@ function completePhase(state, now) {
       creditFocus(next, creditedSegments, focusSec, completedAt, mode, next.session.task, "completed", focusSec >= 1)
       next.commitment = defaultCommitment()
       next.session.phase = "focus"
-      next.session.totalSec = clamp(next.settings.studyTargetSec || 0, 0, MAX_TARGET_SECONDS)
+      next.session.totalSec = 0
       next.session.segments = []
       next.session.status = "idle"
     }
@@ -1132,7 +1190,7 @@ function abandonCommitment(state, now) {
   next.session.phase = "focus"
   next.session.status = "idle"
   next.session.segments = []
-  if (next.session.mode === "study") next.session.totalSec = clamp(next.settings.studyTargetSec || 0, 0, MAX_TARGET_SECONDS)
+  if (next.session.mode === "study") next.session.totalSec = 0
   else next.session.totalSec = phaseDurationFor(next, "focus")
   return next
 }
@@ -1154,12 +1212,13 @@ function finishStudy(state, now) {
   next.session.status = "idle"
   next.session.phase = "focus"
   next.session.segments = []
-  next.session.totalSec = clamp(next.settings.studyTargetSec || 0, 0, MAX_TARGET_SECONDS)
+  next.session.totalSec = 0
   return next
 }
 
 function formatTime(seconds) {
-  var total = Math.max(0, Math.floor(Number(seconds) || 0))
+  var n = Number(seconds)
+  var total = Math.max(0, Math.floor(isFinite(n) ? n : 0))
   var h = Math.floor(total / 3600)
   var m = Math.floor((total % 3600) / 60)
   var s = total % 60
@@ -1169,7 +1228,8 @@ function formatTime(seconds) {
 }
 
 function formatDuration(seconds) {
-  var total = Math.max(0, Math.floor(Number(seconds) || 0))
+  var n = Number(seconds)
+  var total = Math.max(0, Math.floor(isFinite(n) ? n : 0))
   if (total < 60) return total + "s"
   var h = Math.floor(total / 3600)
   var m = Math.floor((total % 3600) / 60)
@@ -1191,27 +1251,41 @@ function todayTotals(state, now) {
   return dayTotals(state, dateKey(now, resetMinFor(state)))
 }
 
-function liveTodaySeconds(state, now) {
-  if (!state) return 0
+function liveExtraSeconds(state, now) {
+  var out = Object.create(null)
+  if (!state || !state.session) return out
+  var session = state.session
+  if (session.status === "idle" || session.phase !== "focus") return out
+  if (!Array.isArray(session.segments) || session.segments.length === 0) return out
   var stamp = toMs(now)
   var resetMin = resetMinFor(state)
-  var todayKey = dateKey(stamp, resetMin)
-  var base = dayTotals(state, todayKey).focusSec
-  var session = state.session
-  var liveMs = 0
-  if (session && Array.isArray(session.segments) && session.segments.length > 0) {
-    var msByDay = splitSegmentsByDay(session.segments, stamp, resetMin)
-    liveMs = msByDay[todayKey] || 0
+  var total = clamp(Number(session.totalSec) || 0, 0, MAX_TARGET_SECONDS)
+  var segs = total > 0
+    ? trimSegmentsToLimit(session.segments, stamp, total * 1000)
+    : closeOpenSegments(session.segments, stamp)
+  var msByDay = splitSegmentsByDay(segs, stamp, resetMin)
+  var keys = Object.keys(msByDay)
+  for (var i = 0; i < keys.length; i++) {
+    out[keys[i]] = Math.max(0, Math.floor((msByDay[keys[i]] || 0) / 1000))
   }
-  return base + Math.max(0, Math.floor(liveMs / 1000))
+  return out
+}
+
+function liveTodaySeconds(state, now) {
+  if (!state) return 0
+  var todayKey = dateKey(now, resetMinFor(state))
+  var base = dayTotals(state, todayKey).focusSec
+  var extra = liveExtraSeconds(state, now)
+  return base + (extra[todayKey] || 0)
 }
 
 function weekDays(state, now) {
   var today = dateKey(now, resetMinFor(state))
+  var extra = liveExtraSeconds(state, now)
   var out = []
   for (var i = 6; i >= 0; i--) {
     var key = shiftDateKey(today, -i)
-    out.push({ date: key, secs: dayTotals(state, key).focusSec, isToday: key === today })
+    out.push({ date: key, secs: dayTotals(state, key).focusSec + (extra[key] || 0), isToday: key === today })
   }
   return out
 }
@@ -1225,11 +1299,12 @@ function monthCalendar(state, year, month, now) {
   var first = new Date(y, m - 1, 1, 12, 0, 0, 0)
   var offset = (first.getDay() + 6) % 7 // Monday = 0
   var today = dateKey(now, resetMinFor(state))
+  var extra = liveExtraSeconds(state, now)
   var days = []
   var total = 0
   for (var d = 1; d <= daysIn; d++) {
     var key = String(y).padStart(4, "0") + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0")
-    var secs = dayTotals(state, key).focusSec
+    var secs = dayTotals(state, key).focusSec + (extra[key] || 0)
     total += secs
     days.push({ date: key, day: d, secs: secs, isToday: key === today })
   }
@@ -1250,12 +1325,14 @@ function yearMonths(state, year, now) {
 
 function streak(state, now) {
   var key = dateKey(now, resetMinFor(state))
-  if (dayTotals(state, key).focusSec <= 0) key = shiftDateKey(key, -1)
+  var extra = liveExtraSeconds(state, now)
+  function secsOn(k) { return dayTotals(state, k).focusSec + (extra[k] || 0) }
+  if (secsOn(key) <= 0) key = shiftDateKey(key, -1)
   var count = 0
   var guard = 0
   while (guard < MAX_DAYS) {
     guard++
-    if (dayTotals(state, key).focusSec <= 0) break
+    if (secsOn(key) <= 0) break
     count++
     key = shiftDateKey(key, -1)
   }
@@ -1576,7 +1653,7 @@ function addCustomStream(state, url, name, now) {
   }
   var id = allocateId(next, "yt")
   var label = sanitizeText(name, MAX_LABEL)
-  if (!label) label = "YouTube live " + (next.settings.customStreams.length + 1)
+  if (!label) label = nextStreamLabel(next.settings.customStreams)
   next.settings.customStreams.push({ id: id, name: label, url: clean })
   next.settings.sounds[id] = 60
   next.settings.soundEnabled = true

@@ -58,8 +58,18 @@ class StateHelperTest(unittest.TestCase):
 
         result = self.run_helper("read")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, payload + b"\n")
+        self.assertEqual(result.stdout, '{"version":1,"task":"focus \u00e9","done":3}\n'.encode("utf-8"))
         self.assertEqual(result.stderr, b"")
+
+    def test_read_compacts_utf8_without_ascii_expansion(self):
+        payload = ('{"version":2,"note":"' + "\u00e9" * 300 + '"}\n').encode("utf-8")
+        result = self.run_helper("write", data=payload)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_helper("read")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLessEqual(len(result.stdout), len(payload))
+        self.assertNotIn(b"\\u00e9", result.stdout)
+        self.assertEqual(result.stdout, payload)
 
     def test_missing_read_and_legacy_return_empty_success(self):
         result = self.run_helper("read")

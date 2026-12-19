@@ -37,7 +37,9 @@ Item {
   readonly property color accentColor: service && service.accentColor ? service.accentColor : Commons.Color.accent
   readonly property real surfaceAlpha: service && service.surfaceAlpha !== undefined ? service.surfaceAlpha : 0.98
   readonly property real glowFactor: service && service.glowFactor !== undefined ? service.glowFactor : 1
-  readonly property string shortcutsText: strings.t("shortcuts." + view)
+  readonly property string shortcutsText: view === "timer" && service && service.state && service.state.session.mode === "study"
+    ? strings.t("shortcuts.timerStudy")
+    : strings.t("shortcuts." + view)
   readonly property string bannerText: {
     if (!service) return ""
     if (service.errorText && service.errorText.length > 0) return service.errorText
@@ -130,6 +132,14 @@ Item {
         if (event.key === Qt.Key_F && (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === 0) {
           root.service.toggleFullscreen()
           event.accepted = true
+          return
+        }
+        if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down
+             || event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)
+            && viewLoader.item && typeof viewLoader.item.handleKey === "function") {
+          if (viewLoader.item.handleKey(event)) {
+            event.accepted = true
+          }
         }
       }
 

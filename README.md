@@ -22,17 +22,19 @@ every timer/blocking feature keep working without it).
   full-screen layout; `Esc` or `Hide` closes it.
 - **Total Timer main page** - shows **today's study total** and the current
   **day reset time (`Day resets at HH:MM`)**, continuing from the day's
-  accumulated time and counting up while running. `Space` starts or stops and
-  saves the current segment to Stats; the total stays visible until the next
-  day rollover.
+  accumulated time and counting up while running with no hidden target or
+  auto-stop. `Space` starts or stops and saves the current segment to Stats;
+  the total stays visible until the next day rollover.
 - **Configurable day rollover and goal** - Settings edits the daily goal in
   hours/minutes and the time of day when today's total and daily stats reset
   (logical-day tracking across midnight/reset boundaries). The rollover time is
   shown on the Timer page and updates live.
 - **Pomodoro mode inside Total Timer** - Classic 25/5, Deep Work 50/10 or Exam
   Sprint 45/10 cycles and breaks on the same timer page. `Space` pauses/resumes;
-  the **Reset** pill (or `R`) resets the current Pomodoro phase when idle or
-  uncommitted without touching study stats.
+  the **Reset** pill (or `R`) restarts the whole Pomodoro cycle: focus phase,
+  full duration, idle, cleared cycle dots, with a visible "Pomodoro reset to
+  25:00" notice. It never touches study stats, and Reset is hidden and not
+  advertised in Total Timer.
 - **Minimal top navigation** - Timer, Stats, Ambient, Tasks, Habits and Settings,
   with a persistent shortcut footer that updates for the active page. Every
   page is reachable with `Ctrl+1`–`Ctrl+6`.
@@ -47,9 +49,11 @@ every timer/blocking feature keep working without it).
   toggle, drag its bar for volume, or use the keyboard: arrows move selection,
   `Shift+↑/↓` or `+/-` adjust the selected volume, `Enter` toggles, `Del` removes.
   `A` focuses the link field to add a YouTube live/video URL (up to 8; shown as
-  `YouTube · online`). Removed built-ins can be restored with one button;
-  removed custom links are deleted. Master toggle/volume, auto-start with focus,
-  and **Stop all audio** live in the header. Sources/credits are in
+  `YouTube · online`); invalid, duplicate and full-list links get specific
+  messages, and a stream that fails or stops is reported in the error line.
+  `M` toggles Sound, `S` stops all audio, and `R` restores removed built-ins;
+  removed custom links are deleted. Master volume, auto-start with focus, and
+  **Stop all audio** live in the header. Sources/credits are in
   [`SOUNDS_ATTRIBUTION.md`](SOUNDS_ATTRIBUTION.md).
 - **Timer and ambient audio are independent** - pausing, stopping or finishing
   the timer never pauses or stops sounds. Audio starts when you use its own
@@ -66,9 +70,12 @@ every timer/blocking feature keep working without it).
 - **Editable tasks and habits** - tasks and habits can be renamed inline with
   Edit / Save / Cancel (Enter saves, Esc cancels) as well as added, completed
   and deleted. Tasks stay nested; `S` on a selected task starts a new subtask
-  under it. Full keyboard navigation is available on every page, and Settings
-  supports `Tab`/`Shift+Tab` focus traversal with visible focus rings,
-  `Enter`/`Space` activation, spinner keys, and arrow-key sliders.
+  under it; including editing replaces the old text (no accidental append), and
+  only `Del` deletes (not `Backspace`). Full keyboard navigation is available on
+  every page, and Settings supports `Tab`/`Shift+Tab` focus traversal with
+  visible focus rings, automatic scrolling to the focused control,
+  `Enter`/`Space` activation, spinner keys, arrow-key sliders, validated custom
+  accent Save, and inline invalid/duplicate domain feedback.
 - **Smooth trackpad scrolling** - every scrollable view uses Omarchy's shared
   `WheelScroll` handler (`Style.touchpadScrollFactor`, 3×), so touchpad gestures
   and mouse wheels travel a useful distance without changing volumes.
@@ -84,7 +91,8 @@ every timer/blocking feature keep working without it).
   dismisses it, `Space` starts/pauses the break.
 - **Theme-native and private** - colors come from Omarchy theme roles, every text
   element is plain text, state is written atomically with `0700`/`0600` permissions
-  and never on timer ticks.
+  and never on timer ticks. Legacy unreadable settings files are ignored rather
+  than permanently disabling saves.
 
 ## Install
 
@@ -148,16 +156,16 @@ Every page shows its current shortcut hints along the bottom edge.
 | `Space` | Start/stop and save Total Timer (continues today's total) or pause/resume Pomodoro; works on any page unless a control/text field has focus |
 | Click the clock | Same as `Space` |
 | `M` / `1` `2` `3` | Switch Total Timer/Pomodoro (idle) / choose a Pomodoro preset (idle) |
-| `R` | Reset the current Pomodoro phase when idle/uncommitted (never discards study time) |
+| `R` | Reset Pomodoro to focus/idle, full duration and cleared cycle dots (Pomodoro only; never discards study time) |
 | `C` | Arm or toggle commitment before starting / while running |
 | `F` | Toggle the large card / full-screen layout |
 | `Ctrl+1`–`Ctrl+6` | Jump to Timer, Stats, Ambient, Tasks, Habits or Settings from any page |
 | `Esc` or `Hide` | Hide the card; the timer keeps running (armed-but-not-started commitment disarms) |
-| Ambient cards | Arrows select (row-aware), `Shift+↑/↓` or `+/-` volume ±5, `Enter` toggle, `Del` remove, `A` add YouTube link; click card toggles, drag bar sets volume |
+| Ambient cards | Arrows select (row-aware), `Shift+↑/↓` or `+/-` volume ±5, `Enter` toggle, `Del` remove, `A` add YouTube link, `M` Sound on/off, `S` Stop all audio, `R` restore removed; click card toggles, drag bar sets volume |
 | Stats | `1`–`4` or `←/→` tabs, `↑/↓` month, Year: arrows select month, `Enter` opens it |
 | Tasks | `↑/↓` select, `Enter` done, `E` edit, `N` new, `S` subtask, `Del` remove; inline `Enter` saves / `Esc` cancels |
 | Habits | `↑/↓` select, `Enter` toggle today, `E` edit, `N` new, `Del` remove |
-| Settings | `↑/↓` scroll, `Tab`/`Shift+Tab` move between controls, `Enter`/`Space` toggle, arrows/PageUp/PageDown/Home/End adjust sliders and spinners; focus fields and type normally |
+| Settings | `↑/↓` scroll, `Tab`/`Shift+Tab` move between controls (auto-scrolls into view), `Enter`/`Space` toggle, arrows/PageUp/PageDown/Home/End adjust sliders and spinners; focus fields and type normally |
 | Break screen `Esc` / `Space` | Dismiss the break screen / start or pause break |
 
 ## Commitment mode: what it locks and what it cannot

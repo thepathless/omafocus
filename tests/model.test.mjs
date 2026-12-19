@@ -10,10 +10,8 @@ function pomodoroState(t = T0) {
   return Model.setMode(Model.defaultState(t), 'pomodoro', t)
 }
 
-function startStudy(minutes = 30) {
-  let s = Model.defaultState(T0)
-  s = Model.setStudyTarget(s, minutes * 60, T0)
-  return s
+function startStudy() {
+  return Model.defaultState(T0)
 }
 
 test('default state opens Total Timer at zero, ready to count up', () => {
@@ -175,9 +173,9 @@ test('reset, skip and preset changes respect running/commitment rules', () => {
 })
 
 test('study mode is open-ended count-up; finish credits elapsed and resets', () => {
-  let s = startStudy(30)
+  let s = startStudy()
   assert.equal(s.session.mode, 'study')
-  assert.equal(s.session.totalSec, 1800)
+  assert.equal(s.session.totalSec, 0)
   s = Model.start(s, T0)
   assert.equal(Model.elapsedSeconds(s.session, T0 + 125000), 125)
   s = Model.pause(s, T0 + 125000)
@@ -190,20 +188,20 @@ test('study mode is open-ended count-up; finish credits elapsed and resets', () 
   assert.equal(s.sessions[0].focusSec, 135)
 })
 
-test('study target completion triggers due/finish and clears commitment', () => {
-  let s = startStudy(1)
+test('open-ended study never auto-completes; explicit finish credits and keeps commitment', () => {
+  let s = startStudy()
   s = Model.setCommitment(s, true, T0)
   assert.equal(s.commitment.active, true)
   s = Model.start(s, T0)
   assert.equal(s.commitment.active, true)
-  assert.equal(Model.isDue(s, T0 + 59000), false)
-  assert.equal(Model.isDue(s, T0 + 61000), true)
-  const res = Model.syncDue(s, T0 + 61000)
-  assert.equal(res.event.type, 'complete')
-  assert.equal(res.event.mode, 'study')
-  assert.equal(res.state.commitment.active, false)
-  assert.equal(res.state.days['2026-12-16'].focusSec, 60)
-  assert.equal(res.state.sessions[0].status, 'completed')
+  assert.equal(Model.isDue(s, T0 + 60 * 60 * 1000), false)
+  const res = Model.syncDue(s, T0 + 60 * 60 * 1000)
+  assert.equal(res.event, null)
+  assert.equal(res.state.session.status, 'running')
+  const done = Model.finishStudy(s, T0 + 60000)
+  assert.equal(done.days['2026-12-16'].focusSec, 60)
+  assert.equal(done.sessions[0].status, 'completed')
+  assert.equal(done.commitment.active, true)
 })
 
 test('commitment allows pause; reset/skip stay blocked; abandon credits active time only', () => {
@@ -305,7 +303,7 @@ test('daily reset time controls today totals, live total and day-boundary credit
 })
 test('midnight crossing splits credited focus seconds across local days', () => {
   const night = new Date(2026, 11, 16, 23, 55, 0).getTime()
-  let s = startStudy(0)
+  let s = startStudy()
   s = Model.start(s, night)
   s = Model.finishStudy(s, night + 10 * 60 * 1000)
   assert.equal(s.days['2026-12-16'].focusSec, 300)
@@ -319,7 +317,7 @@ test('stats: week, month, year and streak', () => {
     s = Model.completePhase(s, dateMs + sec * 1000)
   }
   // focus 1-minute? use pomodoro completes 1500 each; do study manually instead
-  s = startStudy(0)
+  s = startStudy()
   for (let d = 14; d <= 16; d++) {
     const t = new Date(2026, 11, d, 10, 0, 0).getTime()
     s = Model.start(s, t)
@@ -483,18 +481,17 @@ test('overdue Pomodoro after suspend credits only the planned focus block to its
   assert.ok(s.sessions[0].endedAt < wake)
 })
 
-test('overdue study target credits the target at its due moment, not hours after wake', () => {
+test('open-ended study started before a suspend stays running until the user finishes', () => {
   const start = new Date(2026, 11, 16, 23, 59, 30).getTime()
   const wake = new Date(2026, 11, 17, 8, 0, 0).getTime()
-  let s = Model.setMode(Model.defaultState(start), 'study', start)
-  s = Model.setStudyTarget(s, 60, start)
-  s = Model.start(s, start)
-  s = Model.syncDue(s, wake).state
+  let s = Model.start(Model.defaultState(start), start)
+  const res = Model.syncDue(s, wake)
+  assert.equal(res.event, null)
+  assert.equal(res.state.session.status, 'running')
+  s = Model.finishStudy(res.state, wake)
   assert.equal(s.days['2026-12-16'].focusSec, 30)
-  assert.equal(s.days['2026-12-17'].focusSec, 30)
-  assert.equal(s.days['2026-12-17'].sessions, 1)
-  assert.equal(s.sessions[0].focusSec, 60)
-  assert.equal(s.sessions[0].endedAt, start + 60000)
+  assert.equal(s.sessions.length, 1)
+  assert.equal(s.sessions[0].focusSec, 8 * 3600 + 30)
 })
 
 test('finishing a study after a long pause credits only the active segment time', () => {
@@ -511,13 +508,10 @@ test('finishing a study after a long pause credits only the active segment time'
   assert.equal(s.sessions[0].endedAt, pause)
 })
 
-test('mode, preset and study target changes are rejected while paused', () => {
+test('mode and preset changes are rejected while paused', () => {
   let s = Model.setMode(Model.defaultState(T0), 'study', T0)
-  s = Model.setStudyTarget(s, 600, T0)
   s = Model.start(s, T0)
   s = Model.pause(s, T0 + 5000)
-  const targetChanged = Model.setStudyTarget(s, 900, T0 + 6000)
-  assert.equal(targetChanged.settings.studyTargetSec, 600)
   const presetChanged = Model.setPreset(s, 'deep', T0 + 6000)
   assert.equal(presetChanged.session.preset, 'classic')
   assert.equal(presetChanged.session.status, 'paused')
@@ -607,4 +601,168 @@ test('yearMonths includes mini-calendar day grids and offsets', () => {
   assert.equal(yr.months[0].days[4].secs, 600)
   assert.equal(typeof yr.months[0].offset, 'number')
   assert.equal(yr.months[1].days.length, 28)
+})
+
+test('Reset restarts the Pomodoro cycle, returns from breaks, and never touches study', () => {
+  let s = Model.start(pomodoroState(), T0)
+  s = Model.completePhase(s, T0 + 1500 * 1000)
+  assert.equal(s.session.phase, 'short')
+  assert.equal(s.completedSessions, 1)
+  const fromBreak = Model.reset(s, T0 + 1500 * 1000)
+  assert.equal(fromBreak.session.phase, 'focus')
+  assert.equal(fromBreak.session.status, 'idle')
+  assert.equal(fromBreak.session.totalSec, 1500)
+  assert.equal(fromBreak.completedSessions, 0)
+  assert.equal(fromBreak.days['2026-12-16'].focusSec, 1500)
+  assert.equal(fromBreak.sessions.length, 1)
+  // A running block resets to a clean pending focus block and clears cycle dots.
+  let run = Model.start(pomodoroState(), T0)
+  run = Model.reset(run, T0 + 120000)
+  assert.equal(run.session.status, 'idle')
+  assert.equal(run.session.phase, 'focus')
+  assert.equal(run.session.totalSec, 1500)
+  assert.equal(run.completedSessions, 0)
+  assert.equal(Model.reset(pomodoroState(), T0 + 1000).session.status, 'idle')
+  // Study mode and active commitment are never reset/discarded by Model.reset.
+  const study = Model.start(Model.defaultState(T0), T0)
+  const afterStudy = Model.reset(study, T0 + 30000)
+  assert.equal(afterStudy.session.status, 'running')
+  assert.equal(afterStudy.session.mode, 'study')
+  assert.equal(Model.elapsedSeconds(afterStudy.session, T0 + 30000), 30)
+  let armed = Model.setCommitment(pomodoroState(), true, T0)
+  armed = Model.start(armed, T0)
+  const blocked = Model.reset(armed, T0 + 10000)
+  assert.equal(blocked.session.status, 'running')
+  assert.equal(blocked.commitment.active, true)
+})
+
+test('Reset at/after due credits the completed Pomodoro instead of dropping it', () => {
+  const s = Model.start(pomodoroState(), T0)
+  const r = Model.reset(s, T0 + 1500 * 1000)
+  assert.equal(r.days['2026-12-16'].focusSec, 1500)
+  assert.equal(r.sessions.length, 1)
+  assert.equal(r.sessions[0].status, 'completed')
+  assert.equal(r.session.status, 'idle')
+  assert.equal(r.session.phase, 'focus')
+  assert.equal(r.completedSessions, 0)
+})
+
+test('running Pomodoro break time is not counted as focus in live day/stats totals', () => {
+  let s = Model.start(pomodoroState(), T0)
+  s = Model.completePhase(s, T0 + 1500 * 1000)
+  assert.equal(Model.liveTodaySeconds(s, T0 + 1500 * 1000), 1500)
+  s = Model.start(s, T0 + 1500 * 1000)
+  const duringBreak = T0 + 1560 * 1000
+  assert.equal(s.session.phase, 'short')
+  assert.equal(Model.liveTodaySeconds(s, duringBreak), 1500)
+  assert.equal(Model.weekDays(s, duringBreak)[6].secs, 1500)
+  assert.equal(Model.monthCalendar(s, 2026, 12, duringBreak).total, 1500)
+  assert.equal(Model.yearMonths(s, 2026, duringBreak).total, 1500)
+})
+
+test('live running study time is reflected consistently in day, week, month, year and streak', () => {
+  const s = Model.start(Model.defaultState(T0), T0)
+  const t = T0 + 300000
+  assert.equal(Model.liveTodaySeconds(s, t), 300)
+  assert.equal(Model.weekDays(s, t)[6].secs, 300)
+  assert.equal(Model.monthCalendar(s, 2026, 12, t).total, 300)
+  assert.equal(Model.yearMonths(s, 2026, t).total, 300)
+  assert.equal(Model.streak(s, t), 1)
+})
+
+test('live totals cap overdue Pomodoro but let open-ended study keep counting', () => {
+  const study = Model.start(Model.defaultState(T0), T0)
+  assert.equal(Model.liveTodaySeconds(study, T0 + 7200 * 1000), 7200)
+  const pomo = Model.start(pomodoroState(), T0)
+  assert.equal(Model.liveTodaySeconds(pomo, T0 + 7200 * 1000), 1500)
+})
+
+test('normalization reconciles nextId and keeps generated IDs unique', () => {
+  const raw = {
+    version: 2, nextId: 1,
+    settings: { customStreams: [{ id: 'yt1', name: 'Old stream', url: 'https://youtu.be/abcdefghijk' }] },
+    session: { mode: 'study', phase: 'focus', status: 'idle', preset: 'classic', totalSec: 0, segments: [] },
+    commitment: {}, dndHold: {},
+    tasks: [
+      { id: 't1', text: 'Existing', done: false, collapsed: false, children: [] },
+      { id: 't-import-1', text: 'A', done: false, collapsed: false, children: [] },
+      { id: 't-import-1', text: 'B', done: false, collapsed: false, children: [] }
+    ],
+    habits: [{ id: 'h1', name: 'Habit', done: [] }],
+    days: {}, sessions: [], ui: {}
+  }
+  const s = Model.normalizeState(raw, T0)
+  assert.equal(s.nextId, 2)
+  const ids = s.tasks.map(t => t.id)
+  assert.equal(new Set(ids).size, ids.length)
+  const added = Model.addTask(s, null, 'New task', T0)
+  assert.equal(added.tasks[added.tasks.length - 1].id, 't2')
+  assert.equal(new Set(added.tasks.map(t => t.id)).size, added.tasks.length)
+  const habit = Model.addHabit(s, 'New habit', T0)
+  assert.notEqual(habit.habits[habit.habits.length - 1].id, 'h1')
+  const stream = Model.addCustomStream(s, 'https://www.youtube.com/watch?v=jfKfPfyJRdk', 'Lofi', T0)
+  assert.equal(stream.settings.customStreams.length, 2)
+  const round = Model.normalizeState(JSON.parse(JSON.stringify(stream)), T0)
+  assert.equal(round.settings.customStreams.length, 2)
+})
+
+test('segment normalization rejects overlaps, inverted and future ranges', () => {
+  const raw = {
+    version: 2, settings: {}, commitment: {}, dndHold: {}, tasks: [], habits: [], days: {}, sessions: [],
+    ui: {},
+    session: {
+      mode: 'study', phase: 'focus', status: 'paused', preset: 'classic', totalSec: 0,
+      segments: [
+        { startMs: T0 - 60000, endMs: T0 },
+        { startMs: T0 - 30000, endMs: T0 },
+        { startMs: T0 + 1000, endMs: T0 + 90000000 },
+        { startMs: T0 + 2000, endMs: T0 }
+      ]
+    }
+  }
+  const s = Model.normalizeState(raw, T0)
+  assert.ok(Model.elapsedSeconds(s.session, T0) <= 60)
+  for (const seg of s.session.segments) {
+    if (seg.endMs > 0) assert.ok(seg.endMs >= seg.startMs)
+  }
+})
+
+test('v1 migration anchors overdue running timers to their due time and repairs malformed todayKey', () => {
+  const due = new Date(2026, 11, 16, 23, 25, 0).getTime()
+  const wake = new Date(2026, 11, 17, 8, 0, 0).getTime()
+  const raw = {
+    version: 1, preset: 'classic', phase: 'focus', status: 'running', totalSec: 1500,
+    endsAt: due, todayKey: '2026-13-99', todayFocusSec: 1800, todaySessions: 2
+  }
+  const s = Model.normalizeState(raw, wake)
+  assert.equal(s.days['2026-12-17'].focusSec, 1800)
+  const done = Model.syncDue(s, wake).state
+  assert.equal(done.days['2026-12-16'].focusSec, 1500)
+  assert.equal(done.sessions[0].endedAt, due)
+})
+
+test('YouTube validation accepts uppercase schemes and fragments', () => {
+  assert.equal(Model.sanitizeYouTubeUrl('HTTPS://YOUTUBE.COM/watch?v=jfKfPfyJRdk#t=30'), 'https://www.youtube.com/watch?v=jfKfPfyJRdk')
+  assert.equal(Model.sanitizeYouTubeUrl('HTTP://youtu.be/jfKfPfyJRdk?t=5'), 'https://www.youtube.com/watch?v=jfKfPfyJRdk')
+  assert.equal(Model.sanitizeYouTubeUrl('ftp://youtube.com/watch?v=jfKfPfyJRdk'), '')
+})
+
+test('completePhase refuses to complete a timer before it is due', () => {
+  const s = Model.start(pomodoroState(), T0)
+  const early = Model.completePhase(s, T0 + 10000)
+  assert.equal(early.session.status, 'running')
+  assert.equal(early.session.phase, 'focus')
+  assert.equal(early.days['2026-12-16'], undefined)
+})
+
+test('default YouTube stream labels stay unique after deletions', () => {
+  let s = Model.defaultState(T0)
+  s = Model.addCustomStream(s, 'https://www.youtube.com/watch?v=jfKfPfyJRdk', '', T0)
+  s = Model.addCustomStream(s, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', '', T0)
+  assert.deepEqual(Array.from(s.settings.customStreams, x => x.name), ['YouTube live 1', 'YouTube live 2'])
+  s = Model.removeSound(s, s.settings.customStreams[0].id, T0)
+  s = Model.addCustomStream(s, 'https://youtu.be/abcdefghijk', '', T0)
+  const names = s.settings.customStreams.map(x => x.name)
+  assert.equal(new Set(names).size, names.length)
+  assert.equal(names[names.length - 1], 'YouTube live 3')
 })

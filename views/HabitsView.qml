@@ -48,6 +48,10 @@ Item {
   function restoreFocus() {
     if (view.returnFocus) view.returnFocus()
   }
+  function focusRoom() {
+    if (habitInput.focus) habitInput.focus = false
+    view.restoreFocus()
+  }
   function ensureSelectedVisible() {
     if (!habitFlick || view.habitCards.length === 0) return
     var top = view.selectedIndex * Style.space(96)
@@ -69,7 +73,7 @@ Item {
     if (event.key === Qt.Key_Down) { view.selectedIndex = Math.min(view.habitCards.length - 1, view.selectedIndex + 1); view.ensureSelectedVisible(); return true }
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { if (view.service) view.service.toggleHabit(item.id); return true }
     if (event.key === Qt.Key_E) { view.startEdit(item.id, item.name); return true }
-    if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) { if (view.service) view.service.deleteHabit(item.id); return true }
+    if (event.key === Qt.Key_Delete) { if (view.service) view.service.deleteHabit(item.id); return true }
     return false
   }
   function addHabit() {
@@ -79,7 +83,7 @@ Item {
     view.service.addHabit(text)
     habitInput.text = ""
     habitInput.focus = false
-    view.restoreFocus()
+    Qt.callLater(view.restoreFocus)
   }
   function startEdit(id, name) {
     view.editingId = id
@@ -95,7 +99,7 @@ Item {
     if (view.service) view.service.renameHabit(view.editingId, view.editDraft)
     view.editingId = ""
     view.editDraft = ""
-    view.restoreFocus()
+    Qt.callLater(view.restoreFocus)
   }
 
   Column {
@@ -228,7 +232,10 @@ Item {
             MouseArea {
               anchors.fill: parent
               acceptedButtons: Qt.LeftButton
-              onClicked: view.selectedIndex = habitCard.index
+              onClicked: {
+                view.selectedIndex = habitCard.index
+                view.focusRoom()
+              }
             }
 
             Column {
@@ -260,7 +267,9 @@ Item {
                   clip: true
                   text: view.editDraft
                   onTextEdited: view.editDraft = text
-                  onVisibleChanged: if (visible) { forceActiveFocus(); selectAll() }
+                  onVisibleChanged: if (visible) Qt.callLater(function() {
+                    if (habitEditInput.visible) { habitEditInput.forceActiveFocus(); habitEditInput.selectAll() }
+                  })
                   onAccepted: view.saveEdit()
                   Keys.onEscapePressed: function(event) {
                     event.accepted = true
@@ -338,7 +347,10 @@ Item {
                     fontSize: Style.font.caption
                     foreground: habitCard.modelData.doneToday ? view.accentColor : Commons.Color.foreground
                     accent: view.accentColor
-                    onClicked: if (view.service) view.service.toggleHabit(habitCard.modelData.id)
+                    onClicked: {
+                      if (view.service) view.service.toggleHabit(habitCard.modelData.id)
+                      view.focusRoom()
+                    }
                   }
                   Button {
                     focusable: false
@@ -347,7 +359,10 @@ Item {
                     fontSize: Style.font.caption
                     foreground: view.dimForeground
                     accent: view.accentColor
-                    onClicked: view.startEdit(habitCard.modelData.id, habitCard.modelData.name)
+                    onClicked: {
+                      if (habitInput.focus) habitInput.focus = false
+                      view.startEdit(habitCard.modelData.id, habitCard.modelData.name)
+                    }
                   }
                   Button {
                     focusable: false
@@ -356,7 +371,10 @@ Item {
                     fontSize: Style.font.caption
                     foreground: view.dimForeground
                     accent: view.accentColor
-                    onClicked: if (view.service) view.service.deleteHabit(habitCard.modelData.id)
+                    onClicked: {
+                      if (view.service) view.service.deleteHabit(habitCard.modelData.id)
+                      view.focusRoom()
+                    }
                   }
                 }
               }

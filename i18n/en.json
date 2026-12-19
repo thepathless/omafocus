@@ -247,9 +247,9 @@
   "sounds.restore": "Restore removed",
   "sounds.none": "All sounds are removed. Restore removed sounds or add a link.",
   "sounds.audioError": "Audio error: %1",
-  "shortcuts.timer": "Space Start/Stop · M Mode · 1/2/3 Presets · R Reset · C Commitment · F Full screen · Ctrl+1–6 Pages · Esc Hide",
+  "shortcuts.timer": "Space Start/Pause · M Mode · 1/2/3 Presets · R Reset · C Commitment · F Full screen · Ctrl+1–6 Pages · Esc Hide",
   "shortcuts.stats": "1–4 or ←/→ Tabs · ↑/↓ Month · Year: arrows select, Enter opens · Ctrl+1–6 Pages · Esc Hide",
-  "shortcuts.sounds": "Arrows Select · Enter Toggle · Shift+↑/↓ or +/- Volume · Del Remove · A Add link · Ctrl+1–6 Pages · Esc Hide",
+  "shortcuts.sounds": "Arrows Select · Enter Toggle · Shift+↑/↓ or +/- Volume · Del Remove · A Add link · M Sound · S Stop all · R Restore · Ctrl+1–6 Pages · Esc Hide",
   "shortcuts.tasks": "↑/↓ Select · Enter Done · E Edit · N New · S Subtask · Del Remove · Ctrl+1–6 Pages · Esc Hide",
   "shortcuts.habits": "↑/↓ Select · Enter Today · E Edit · N New · Del Remove · Ctrl+1–6 Pages · Esc Hide",
   "shortcuts.settings": "↑/↓ Scroll · Tab Controls · Enter/Space Toggle · Arrows Adjust · Ctrl+1–6 Pages · Esc Hide",
@@ -267,5 +267,12 @@
   "settings.resetAppearance": "Reset appearance",
   "settings.appearanceHint": "Defaults follow the active Omarchy theme. Changes apply live and are stored locally.",
   "settings.accentInvalid": "Use a 3 or 6 digit hex color.",
-  "timer.rollover": "Day resets at %1"
+  "timer.rollover": "Day resets at %1",
+  "timer.resetDone": "Pomodoro reset to %1",
+  "shortcuts.timerStudy": "Space Start/Stop · M Mode · C Commitment · F Full screen · Ctrl+1–6 Pages · Esc Hide",
+  "sounds.duplicateStream": "That YouTube link is already added.",
+  "sounds.maxStreams": "Maximum of %1 YouTube links reached.",
+  "settings.domainInvalid": "Enter a valid public domain such as reddit.com.",
+  "settings.domainDuplicate": "That domain is already blocked.",
+  "settings.domainLimit": "Maximum of 200 blocked domains reached."
 }

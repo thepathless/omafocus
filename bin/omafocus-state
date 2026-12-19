@@ -142,7 +142,7 @@ def compact_state_bytes(data):
         raise ValueError("invalid JSON") from None
     if not isinstance(value, dict):
         raise ValueError("JSON state must be an object")
-    return (json.dumps(value, separators=(",", ":"), ensure_ascii=True) + "\n").encode("utf-8")
+    return (json.dumps(value, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
 
 def read_frame(fd):
     buf = bytearray()

@@ -156,6 +156,7 @@ Item {
     root.checkedInstalled = false
     root.checkedMarker = false
     root.failedKey = ""
+    root.lastError = ""
     testProc.running = true
     grepProc.running = true
   }

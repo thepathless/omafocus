@@ -29,6 +29,7 @@ Item {
   property bool writeQueued: false
   property string pendingWrite: ""
   property string writeError: ""
+  property bool writerTimedOut: false
   property bool alive: true
 
   readonly property string helperEnvHome: Quickshell.env("HOME") || ""
@@ -156,6 +157,8 @@ Item {
       }
     }
     onStarted: function() {
+      root.writerTimedOut = false
+      root.writeError = ""
       writerWatchdog.restart()
       if (root.pendingWrite.length > 0) stateWriter.write(root.pendingWrite)
     }
@@ -163,9 +166,12 @@ Item {
       writerWatchdog.stop()
       if (code === 0) {
         root.saveError = ""
+      } else if (root.writerTimedOut) {
+        root.saveError = strings.t("error.saveTimeout")
       } else {
         root.saveError = root.writeError.length > 0 ? root.writeError : strings.t("error.saveFailed")
       }
+      root.writerTimedOut = false
       root.writeError = ""
       root.pendingWrite = ""
       if (root.writeQueued) {
@@ -181,6 +187,7 @@ Item {
     repeat: false
     onTriggered: {
       if (stateWriter.running) {
+        root.writerTimedOut = true
         stateWriter.signal(9)
         root.saveError = strings.t("error.saveTimeout")
       }
@@ -211,6 +218,11 @@ Item {
   function handleReadResult(code, legacy) {
     if (!root.alive) return
     if (root.readOverflow || code !== 0) {
+      if (legacy) {
+        console.warn("OmaFocus: ignoring unreadable legacy state: " + String(root.readError || "read failed").slice(0, 160))
+        applyLoaded(Model.defaultState(Date.now()), false)
+        return
+      }
       failLoad(root.readError.length > 0 ? root.readError : strings.t("error.loadFailed"))
       return
     }
@@ -369,7 +381,7 @@ Item {
   }
 
   function reset() {
-    if (!root.ready || root.committed || root.state.session.mode !== "pomodoro") return
+    if (!root.ready || root.committed || root.commitmentArmed || root.state.session.mode !== "pomodoro") return
     commit(Model.reset(root.state, Date.now()), true)
   }
 
@@ -403,11 +415,6 @@ Item {
   function choosePreset(preset) {
     if (!root.ready) return
     commit(Model.setPreset(root.state, preset, Date.now()), true)
-  }
-
-  function setStudyTarget(seconds) {
-    if (!root.ready) return
-    commit(Model.setStudyTarget(root.state, seconds, Date.now()), true)
   }
 
   function setTask(text) {
@@ -459,12 +466,14 @@ Item {
     commit(Model.setMasterVolume(root.state, value, Date.now()), false)
   }
   function setSoundVolume(id, value) {
+    var key = String(id === undefined || id === null ? "" : id).toLowerCase()
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(key)) return
     var next = root.state
     if (value > 0) {
       root.audioStarted = true
       if (!next.settings.soundEnabled) next = Model.setSoundEnabled(next, true, Date.now())
     }
-    next = Model.setSoundVolume(next, id, value, Date.now())
+    next = Model.setSoundVolume(next, key, value, Date.now())
     commit(next, false)
   }
   function toggleSound(id) {
@@ -588,7 +597,7 @@ Item {
   }
 
   function playChime() {
-    if (!root.ready || !root.state.settings.notify || !root.state.settings.soundEnabled) return
+    if (!root.ready || !root.state.settings.notify) return
     Quickshell.execDetached(["/usr/bin/pw-play", "--volume=0.8", "/usr/share/sounds/freedesktop/stereo/complete.oga"])
   }
 

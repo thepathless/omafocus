@@ -281,6 +281,19 @@ class HostsHelperTest(unittest.TestCase):
         self.assertIn("too large", proc.stderr)
         self.assertEqual(self.hosts.read_bytes(), big)
 
+    def test_set_refuses_output_over_bound_without_modifying(self):
+        original = b"# filler\n" * (900 * 1024 // 9)
+        self.write_hosts(original)
+        long_domains = [
+            ("d%03d" % i) + "a" * 56 + "." + "b" * 60 + "." + "c" * 60 + "." + "d" * 60 + ".com"
+            for i in range(200)
+        ]
+        proc = self.run_helper("--set", *long_domains)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("would exceed", proc.stderr)
+        self.assertEqual(self.hosts.read_bytes(), original)
+        self.assertEqual(self.directory_names(), ["hosts"])
+
     def test_missing_trailing_newline_round_trip(self):
         original = b"127.0.0.1 localhost\n# no final newline"
         self.write_hosts(original)

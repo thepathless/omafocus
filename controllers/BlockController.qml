@@ -137,20 +137,28 @@ Item {
   function hideStillClosing() {
     var addrs = Object.keys(root.closing)
     if (addrs.length === 0) return
-    Hyprland.refreshToplevels()
     var vals = Hyprland.toplevels ? Hyprland.toplevels.values : []
     var present = {}
     for (var i = 0; i < vals.length; i++) {
       var info = extractToplevel(vals[i])
       if (info) present[info.address] = info
     }
+    var remaining = {}
+    var retry = false
+    var now = Date.now()
     for (var j = 0; j < addrs.length; j++) {
       var addr = addrs[j]
-      if (present[addr] && root.isBlockedClass(present[addr].appId, root.service.committed)) {
-        hideWindow(addr, present[addr].workspaceId, true)
+      if (present[addr]) {
+        if (root.isBlockedClass(present[addr].appId, root.service.committed)) {
+          hideWindow(addr, present[addr].workspaceId, true)
+        }
+      } else if (now - Number(root.closing[addr] || 0) < 5000) {
+        remaining[addr] = root.closing[addr]
+        retry = true
       }
     }
-    root.closing = ({})
+    root.closing = remaining
+    if (retry) closeFallback.restart()
   }
 
   function onOpenWindow(data) {
@@ -180,10 +188,8 @@ Item {
       root.wasBlocking = false
       return
     }
-    if (!root.wasBlocking) {
-      root.wasBlocking = true
-      hideExistingBlocked()
-    }
+    if (!root.wasBlocking) root.wasBlocking = true
+    hideExistingBlocked()
   }
 
   Timer {
@@ -192,6 +198,15 @@ Item {
     repeat: false
     onTriggered: {
       Hyprland.refreshToplevels()
+      refreshSettle.restart()
+    }
+  }
+
+  Timer {
+    id: refreshSettle
+    interval: 220
+    repeat: false
+    onTriggered: {
       root.refreshRunningApps()
       root.reconcile()
     }
@@ -200,6 +215,16 @@ Item {
   Timer {
     id: closeFallback
     interval: 1800
+    repeat: false
+    onTriggered: {
+      Hyprland.refreshToplevels()
+      closeSettle.restart()
+    }
+  }
+
+  Timer {
+    id: closeSettle
+    interval: 220
     repeat: false
     onTriggered: root.hideStillClosing()
   }
@@ -220,7 +245,10 @@ Item {
 
   Connections {
     target: root.service
-    function onStateChanged() { root.reconcile() }
+    function onStateChanged() {
+      root.reconcile()
+      if (root.service.isFocusBlocking || root.hiddenCount > 0) refreshLater.restart()
+    }
     function onReadyChanged() { root.reconcile() }
     function onIsFocusBlockingChanged() { root.reconcile() }
   }

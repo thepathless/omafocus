@@ -60,7 +60,12 @@ Item {
     }
     return out
   }
-  readonly property int columns: Math.max(3, Math.min(6, Math.floor(width / Style.space(230))))
+  readonly property int columns: {
+    var n = allDefs.length
+    var c = Math.max(3, Math.min(6, Math.floor(width / Style.space(230))))
+    if (n > c && n % c === 1 && c > 3) c -= 1
+    return c
+  }
   readonly property int rows: Math.max(1, Math.ceil(allDefs.length / columns))
   readonly property real cardWidth: (width - gridGap * (columns - 1)) / columns
   readonly property real cardHeight: Math.max(Style.space(102), Math.min(Style.space(142),
@@ -97,6 +102,10 @@ Item {
     else if (bottom > gridFlick.contentY + gridFlick.height) gridFlick.contentY = Math.min(bottom - gridFlick.height, maxY)
   }
   function toggleSound(id) { if (view.service) view.service.toggleSound(id) }
+  function focusRoom() {
+    if (streamInput.focus) streamInput.focus = false
+    if (view.returnFocus) view.returnFocus()
+  }
   function setSoundFromX(id, x, width) {
     if (!view.service || width <= 0) return
     var next = Math.max(0, Math.min(100, Math.round(x / width * 100)))
@@ -117,13 +126,29 @@ Item {
     if (!view.service) return
     var text = String(streamInput.text || "").trim()
     if (text === "") return
-    var label = view.strings.t("sounds.youtubeLive").arg(view.customStreams.length + 1)
-    var ok = view.service.addCustomStream(text, label)
+    var clean = Model.sanitizeYouTubeUrl(text)
+    if (!clean) {
+      view.addError = view.strings.t("sounds.invalidStream")
+      return
+    }
+    if (view.customStreams.length >= Model.MAX_CUSTOM_STREAMS) {
+      view.addError = view.strings.t("sounds.maxStreams").arg(Model.MAX_CUSTOM_STREAMS)
+      return
+    }
+    for (var i = 0; i < view.customStreams.length; i++) {
+      if (view.customStreams[i].url === clean) {
+        view.addError = view.strings.t("sounds.duplicateStream")
+        return
+      }
+    }
+    var ok = view.service.addCustomStream(text, "")
     if (ok) {
       streamInput.text = ""
       view.addError = ""
-      Qt.callLater(function() { view.selectIndex(view.allDefs.length - 1) })
-      if (view.returnFocus) view.returnFocus()
+      Qt.callLater(function() {
+        view.selectIndex(view.allDefs.length - 1)
+        if (view.returnFocus) view.returnFocus()
+      })
     } else {
       view.addError = view.strings.t("sounds.invalidStream")
     }
@@ -139,13 +164,29 @@ Item {
       view.focusAddStream()
       return true
     }
-    if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
+    if (event.key === Qt.Key_Delete) {
       if (n > 0) view.deleteSound(view.allDefs[view.selectedIndex].id)
       return true
     }
     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
       if (n > 0) view.toggleSound(view.allDefs[view.selectedIndex].id)
       return true
+    }
+    if (event.key === Qt.Key_M) {
+      view.toggleMaster()
+      return true
+    }
+    if (event.key === Qt.Key_S) {
+      view.stopAll()
+      return true
+    }
+    if (event.key === Qt.Key_R) {
+      if (view.hiddenSounds.length > 0) {
+        if (view.service) view.service.restoreHiddenSounds()
+        view.addError = ""
+        return true
+      }
+      return false
     }
     var shift = (event.modifiers & Qt.ShiftModifier) !== 0
     if (event.key === Qt.Key_Up) {
@@ -232,7 +273,10 @@ Item {
         fontSize: Style.font.caption
         foreground: view.audioActive ? view.accentColor : Commons.Color.foreground
         accent: view.accentColor
-        onClicked: view.toggleMaster()
+        onClicked: {
+          view.toggleMaster()
+          view.focusRoom()
+        }
       }
       Item {
         width: Style.space(104)
@@ -253,7 +297,10 @@ Item {
         }
         MouseArea {
           anchors.fill: parent
-          onPressed: function(mouse) { view.setMasterFromX(mouse.x, width) }
+          onPressed: function(mouse) {
+            view.setMasterFromX(mouse.x, width)
+            view.focusRoom()
+          }
           onPositionChanged: function(mouse) { if (pressed) view.setMasterFromX(mouse.x, width) }
         }
       }
@@ -276,7 +323,10 @@ Item {
         fontSize: Style.font.caption
         foreground: view.settings.autoStartAudio ? view.accentColor : Commons.Color.foreground
         accent: view.accentColor
-        onClicked: view.toggleAutoStart()
+        onClicked: {
+          view.toggleAutoStart()
+          view.focusRoom()
+        }
       }
       Button {
         focusable: false
@@ -285,7 +335,10 @@ Item {
         fontSize: Style.font.caption
         foreground: Commons.Color.foreground
         accent: view.accentColor
-        onClicked: view.stopAll()
+        onClicked: {
+          view.stopAll()
+          view.focusRoom()
+        }
       }
     }
   }
@@ -371,7 +424,7 @@ Item {
       onClicked: {
         if (view.service) view.service.restoreHiddenSounds()
         view.addError = ""
-        if (view.returnFocus) view.returnFocus()
+        view.focusRoom()
       }
     }
   }
@@ -435,7 +488,7 @@ Item {
           required property var modelData
           required property int index
           readonly property int vol: view.volumeOf(modelData.id)
-          readonly property bool active: vol > 0 && view.audioActive
+          readonly property bool active: vol > 0 && view.audioActive && view.masterVolume > 0
           readonly property bool selected: index === view.selectedIndex
           readonly property string displayName: modelData.name !== undefined ? modelData.name : view.strings.t(modelData.key)
 
@@ -456,6 +509,7 @@ Item {
             onClicked: {
               view.selectedIndex = soundCard.index
               view.toggleSound(soundCard.modelData.id)
+              view.focusRoom()
             }
           }
 
@@ -540,6 +594,7 @@ Item {
                 anchors.fill: parent
                 onPressed: function(mouse) {
                   view.selectedIndex = soundCard.index
+                  view.focusRoom()
                   view.setSoundFromX(soundCard.modelData.id, mouse.x, width)
                 }
                 onPositionChanged: function(mouse) {
@@ -576,6 +631,7 @@ Item {
               onClicked: {
                 view.selectedIndex = soundCard.index
                 view.deleteSound(soundCard.modelData.id)
+                view.focusRoom()
               }
             }
           }

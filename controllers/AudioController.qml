@@ -21,7 +21,8 @@ Item {
 
   readonly property var helperEnv: ({
     "HOME": Quickshell.env("HOME") || "",
-    "XDG_RUNTIME_DIR": Quickshell.env("XDG_RUNTIME_DIR") || ""
+    "XDG_RUNTIME_DIR": Quickshell.env("XDG_RUNTIME_DIR") || "",
+    "PATH": "/usr/local/bin:/usr/bin:/bin"
   })
 
   function cleanError(text) {
@@ -32,10 +33,12 @@ Item {
     if (!service || !service.ready) return {}
     var st = service.state
     if (!service.audioActive) return {}
+    var masterNow = Math.round(Number(st.settings.masterVolume) || 0)
+    if (masterNow <= 0) return {}
     var out = {}
     var source = st.settings.sounds || {}
     var keys = Object.keys(source)
-    for (var i = 0; i < keys.length && i < 32; i++) {
+    for (var i = 0; i < keys.length && i < 64; i++) {
       var id = String(keys[i]).toLowerCase()
       var vol = Number(source[keys[i]])
       if (!isFinite(vol) || vol <= 0) continue
@@ -110,14 +113,15 @@ Item {
     }
     onStarted: function() {
       root.started = true
-      root.restartDelay = 1000
       root.lastSent = ""
       root.lastError = ""
+      stableTimer.restart()
       root.flush()
     }
     onExited: function(code) {
       root.started = false
       root.lastSent = ""
+      stableTimer.stop()
       if (root.alive && root.service && root.service.ready && root.hasActiveSounds() && !root.restartPending) {
         root.restartPending = true
         restartTimer.interval = root.restartDelay
@@ -142,6 +146,13 @@ Item {
       root.restartPending = false
       if (root.alive && root.service && root.service.ready && root.hasActiveSounds() && !player.running) player.running = true
     }
+  }
+
+  Timer {
+    id: stableTimer
+    interval: 10000
+    repeat: false
+    onTriggered: root.restartDelay = 1000
   }
 
   Connections {

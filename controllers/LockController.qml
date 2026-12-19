@@ -144,6 +144,7 @@ Item {
         id: keyCatcher
         anchors.fill: parent
         focus: shieldWin.ownsKeyboard || shieldWin.ownsBreakKeys
+        onActiveFocusChanged: if (!activeFocus && root.holding) root.cancelHold()
 
         Keys.onPressed: function(event) {
           if (event.isAutoRepeat) {
@@ -188,6 +189,7 @@ Item {
         repeat: true
         running: shieldWin.ownsKeyboard || shieldWin.ownsBreakKeys
         onTriggered: {
+          if (root.holding && !keyCatcher.activeFocus) root.cancelHold()
           if (!keyCatcher.activeFocus && (shieldWin.ownsKeyboard || shieldWin.ownsBreakKeys)) {
             keyCatcher.forceActiveFocus()
           }
