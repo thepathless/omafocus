@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "../Model.js" as Model
+import "../components"
 
 // Minimal focus timer page. Space (handled by FocusOverlay) or clicking the
 // clock starts/stops. Total Timer is default; Pomodoro is a mode switch here.
@@ -280,6 +281,16 @@ Item {
             font.family: Style.font.family
             font.pixelSize: Style.font.bodySmall
             wrapMode: Text.WordWrap
+          }
+
+          EqVisualizer {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(parent.width * 0.8, Style.space(460))
+            height: Math.max(Style.space(34), Math.min(Style.space(64), view.ringSize * 0.095))
+            active: view.service ? view.service.visualizerActive === true : false
+            tint: view.themeAccent
+            intensity: view.service ? view.service.eqIntensity / 100 : 0.55
+            bands: view.service && view.service.audioSpectrum ? view.service.audioSpectrum : []
           }
 
           Row {

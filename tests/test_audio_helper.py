@@ -5,6 +5,7 @@ import io
 import json
 import math
 import os
+import select
 import shutil
 import signal
 import subprocess
@@ -795,6 +796,174 @@ class StreamTests(unittest.TestCase):
                 self.assertEqual(engine.children["yt1"]["volume"], 80)
             finally:
                 engine.stop_all()
+
+
+class SpectrumTests(unittest.TestCase):
+    def _tone(self, freq, amplitude=0.25, n=None):
+        n = mod.SPECTRUM_FFT if n is None else n
+        return [
+            int(round(amplitude * 32767 * math.sin(2 * math.pi * freq * i / mod.SPECTRUM_RATE)))
+            for i in range(n)
+        ]
+
+    def test_analyze_spectrum_maps_silence_and_tones(self):
+        silence = mod.analyze_spectrum([0] * mod.SPECTRUM_FFT)
+        self.assertEqual(len(silence), mod.SPECTRUM_BANDS)
+        self.assertEqual(max(silence), 0.0)
+
+        low = mod.analyze_spectrum(self._tone(80))
+        mid = mod.analyze_spectrum(self._tone(440))
+        high = mod.analyze_spectrum(self._tone(6000))
+        low_peak = max(range(len(low)), key=lambda i: low[i])
+        mid_peak = max(range(len(mid)), key=lambda i: mid[i])
+        high_peak = max(range(len(high)), key=lambda i: high[i])
+        self.assertLessEqual(low_peak, 3)
+        self.assertGreater(max(mid), 0.5)
+        self.assertTrue(8 <= mid_peak <= 11, "440 Hz tone should peak near the middle bands")
+        self.assertGreater(max(high), 0.5)
+        self.assertGreaterEqual(high_peak, 18)
+        self.assertLess(low_peak, mid_peak)
+        self.assertLess(mid_peak, high_peak)
+
+    def test_spectrum_monitor_emits_bounded_json_and_zero_on_stop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "fake-parec"
+            fake.write_text(
+                "#!/usr/bin/env python3\n"
+                "import math, sys, time\n"
+                "n = 800\n"
+                "phase = 0\n"
+                "out = sys.stdout.buffer\n"
+                "while True:\n"
+                "    chunk = bytearray()\n"
+                "    for _ in range(n):\n"
+                "        v = int(round(0.25 * 32767 * math.sin(2 * math.pi * 440 * phase / 16000)))\n"
+                "        phase += 1\n"
+                "        chunk += int(v).to_bytes(2, 'little', signed=True)\n"
+                "    out.write(chunk)\n"
+                "    out.flush()\n"
+                "    time.sleep(0.04)\n"
+            )
+            fake.chmod(0o755)
+            old_parec = mod.PAREC
+            mod.PAREC = str(fake)
+            captured = io.StringIO()
+            monitor = mod.SpectrumMonitor()
+            try:
+                with contextlib.redirect_stdout(captured):
+                    monitor.set_active(True)
+                    self.assertTrue(wait_until(lambda: len(captured.getvalue().splitlines()) >= 2, timeout=2.0))
+                    monitor.set_active(False)
+                    self.assertTrue(wait_until(
+                        lambda: captured.getvalue().splitlines()
+                        and all(v == 0 for v in json.loads(captured.getvalue().splitlines()[-1])["spectrum"]),
+                        timeout=2.0,
+                    ))
+                    monitor.close()
+            finally:
+                monitor.close()
+                mod.PAREC = old_parec
+
+            lines = captured.getvalue().splitlines()
+            self.assertGreaterEqual(len(lines), 3)
+            parsed = [json.loads(line) for line in lines]
+            for item in parsed:
+                self.assertEqual(set(item), {"spectrum"})
+                self.assertEqual(len(item["spectrum"]), mod.SPECTRUM_BANDS)
+                self.assertTrue(all(isinstance(v, int) and 0 <= v <= 100 for v in item["spectrum"]))
+            self.assertGreater(max(parsed[0]["spectrum"]), 20)
+            self.assertTrue(all(v == 0 for v in parsed[-1]["spectrum"]))
+
+    def test_helper_spectrum_flag_emits_json_and_zero_when_muted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sounds = make_sounds(tmp, names=("rain",))
+            fake_mpv = Path(tmp) / "fake-mpv"
+            fake_mpv.write_text("#!/bin/sh\nwhile :; do sleep 1; done\n")
+            fake_mpv.chmod(0o755)
+            fake_parec = Path(tmp) / "fake-parec"
+            fake_parec.write_text(
+                "#!/usr/bin/env python3\n"
+                "import math, sys, time\n"
+                "out = sys.stdout.buffer\n"
+                "phase = 0\n"
+                "while True:\n"
+                "    chunk = bytearray()\n"
+                "    for _ in range(800):\n"
+                "        v = int(round(0.25 * 32767 * math.sin(2 * math.pi * 440 * phase / 16000)))\n"
+                "        phase += 1\n"
+                "        chunk += v.to_bytes(2, 'little', signed=True)\n"
+                "    out.write(chunk)\n"
+                "    out.flush()\n"
+                "    time.sleep(0.02)\n"
+            )
+            fake_parec.chmod(0o755)
+            source = HELPER.read_text()
+            source = source.replace('MPV = "/usr/bin/mpv"', "MPV = %r" % str(fake_mpv), 1)
+            source = source.replace('PAREC = "/usr/bin/parec"', "PAREC = %r" % str(fake_parec), 1)
+            helper = Path(tmp) / "omafocus-audio"
+            helper.write_text(source)
+            helper.chmod(0o755)
+            proc = subprocess.Popen(
+                [sys.executable, str(helper), str(sounds), "--spectrum"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            seen = []
+            try:
+                proc.stdin.write(b'{"master":80,"muted":false,"sounds":{"rain":60}}\n')
+                proc.stdin.flush()
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    ready, _, _ = select.select([proc.stdout], [], [], 0.2)
+                    if not ready:
+                        continue
+                    line = proc.stdout.readline()
+                    if not line:
+                        break
+                    item = json.loads(line.decode("utf-8"))
+                    self.assertEqual(set(item), {"spectrum"})
+                    self.assertEqual(len(item["spectrum"]), mod.SPECTRUM_BANDS)
+                    seen.append(item["spectrum"])
+                    if max(item["spectrum"]) > 10:
+                        break
+                self.assertTrue(seen)
+                self.assertGreater(max(seen[-1]), 10)
+                proc.stdin.write(b'{"master":0,"muted":true,"sounds":{}}\n')
+                proc.stdin.flush()
+                zero_deadline = time.monotonic() + 3
+                while time.monotonic() < zero_deadline:
+                    ready, _, _ = select.select([proc.stdout], [], [], 0.2)
+                    if not ready:
+                        continue
+                    line = proc.stdout.readline()
+                    if not line:
+                        break
+                    item = json.loads(line.decode("utf-8"))
+                    seen.append(item["spectrum"])
+                    if all(v == 0 for v in item["spectrum"]):
+                        break
+                self.assertTrue(all(v == 0 for v in seen[-1]))
+            finally:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=2)
+                for pipe in (proc.stdout, proc.stderr):
+                    try:
+                        pipe.close()
+                    except OSError:
+                        pass
+            self.assertEqual(proc.returncode, 0)
 
 
 if __name__ == "__main__":

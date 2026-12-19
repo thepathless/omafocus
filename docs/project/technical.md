@@ -18,23 +18,23 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 
 | File | Role |
 | --- | --- |
-| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.2.2. |
-| `Service.qml` | State owner: loads/migrates/saves via `omafocus-state`, tick/actions, notifications/chime, appearance/stream/delete actions, child controllers. |
+| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.3.0. |
+| `Service.qml` | State owner: loads/migrates/saves via `omafocus-state`, tick/actions, notifications/chime, appearance/stream/delete/audio-failure actions, child controllers. |
 | `Model.js` | Pure schema v2 model, v1 migration, timer segments, day split credit, stats, year mini-month data, tasks, habits, settings, custom YouTube stream validation, hidden sounds, appearance, plain-text helper. |
 | `controllers/NotifyController.qml` | Queries/sets/restores Omarchy DND via `omarchy-shell notifications isDnd/setDnd` with explicit environment. |
-| `controllers/LockController.qml` | Per-monitor `PanelWindow` overlay shields, `ShortcutInhibitor`, exclusive keyboard, unmodified hold-Esc 10 s abandon, unmodified Space pause/resume, break screen, `EqVisualizer` behind lock content. |
+| `controllers/LockController.qml` | Per-monitor `PanelWindow` overlay shields, `ShortcutInhibitor`, exclusive keyboard, unmodified hold-Esc 10 s abandon, unmodified Space pause/resume, break screen, commitment console (tasks + ambient panels + centered cava hero), `EqVisualizer`. |
 | `controllers/BlockController.qml` | Hyprland toplevel app blocking (close new, hide/restore existing) without root; async refresh settle timers. |
 | `controllers/HostsBlock.qml` | Timeout-wrapped pkexec lifecycle for the root hosts helper; stale marker recovery. |
-| `controllers/AudioController.qml` | Supervises the long-lived `omafocus-audio` helper and writes bounded mixer JSON lines including active custom stream URLs. |
-| `views/*.qml` | `RoomView` timer page (open-ended Total Timer / Pomodoro switch, Reset pill + notice), Stats with live year mini-month calendars, card-grid Ambient with streams/delete/restore, editable Tasks/Habits, Settings with Appearance, custom accent draft, domain validation, auto-scroll and full keyboard control. |
-| `components/EqVisualizer.qml` | Canvas cover disc + radial equalizer behind the room/lock; low-FPS, reduced-motion aware, paints only while active. |
+| `controllers/AudioController.qml` | Supervises the long-lived `omafocus-audio` helper with `--spectrum`, writes bounded mixer JSON lines, parses real audio spectrum frames and stream/sound failure lines. |
+| `views/*.qml` | `RoomView` timer page (open-ended Total Timer / Pomodoro switch, Reset pill + notice, centered cava equalizer ring), Stats with live year mini-month calendars, card-grid Ambient with streams/delete/restore, editable Tasks/Habits, Settings with Appearance, custom accent draft, domain validation, auto-scroll and full keyboard control. |
+| `components/EqVisualizer.qml` | Centered mirrored 48-bar cava-style spectrum canvas (24 bands) with smoothing, real audio input, static baseline under reduced motion. |
 | `components/ValueSlider.qml` | Keyboard-focusable appearance slider (`←/→/↑/↓`, Shift ±5, PageUp/Down ±10, Home/End) with focus ring. |
 | `bin/omafocus-state` | Python3 `-I` stdlib helper: verified 0700/0600 bounded state read/write, compact UTF-8 line-framed stdin write. |
-| `bin/omafocus-audio` | Python3 `-I -S` stdlib mpv supervisor: one mpv per active sound, loop or yt-dlp stream, IPC volume for streams, child supervision, ownership checks, cleanup on EOF/SIGTERM. |
+| `bin/omafocus-audio` | Python3 `-I -S` stdlib mpv supervisor: one mpv per active sound, loop or yt-dlp stream, IPC volume for streams, child supervision, cleanup on EOF/SIGTERM, opt-in `--spectrum` monitor capture + pure-Python 24-band FFT. |
 | `bin/omafocus-hosts` | Optional root-owned bash helper: `/etc/hosts` marker block, IPv4+IPv6, domain validation, 200 max, projected-output size bound. |
 | `sounds/*.ogg` | 16 bundled loops normalised to about -21 LUFS integrated (peak-limited), each under 512 KiB (~4.5 MiB total); CC0/PD plus CC BY `thunderstorm.ogg`, credits in `SOUNDS_ATTRIBUTION.md`. |
-| `i18n/en.json` | English catalog, including mode-specific footer shortcuts, Appearance/Stream labels and validation messages. |
-| `tests/` | `model.test.mjs` (42), `qa.test.mjs` (17), `test_state_helper.py` (15), `test_audio_helper.py` (20), `test_hosts_helper.py` (14). |
+| `i18n/en.json` | English catalog, including mode-specific footer shortcuts, Appearance/Stream labels, lock console labels/hints and validation messages. |
+| `tests/` | `model.test.mjs` (42), `qa.test.mjs` (17), `test_state_helper.py` (15), `test_audio_helper.py` (23), `test_hosts_helper.py` (14). |
 | `docs/project/` | Memo (approved), research (2026-12-16/18/19), audits, history, hardening, technical. |
 | `docs/superpowers/` | Approved architecture proposal and build plan. |
 
@@ -130,9 +130,14 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   Defaults follow the theme (`theme`, glow 55, opacity 98, visualizer true,
   intensity 55). `Model.setAppearance` validates/merges, `resetAppearance`
   restores defaults. `Service.accentColor`, `glowFactor`, `surfaceAlpha`,
-  `eqIntensity` and `visualizerActive` expose derived values; `EqVisualizer`
-  stops painting when `Style.reduceMotion` is true, uses a 45 ms timer, and is
-  mounted only while the overlay is open or committed. Custom accent keeps an
+  `eqIntensity` and `visualizerActive` expose derived values. `EqVisualizer` is
+  a centered mirrored cava-style bar canvas (24 bands, 48 bars) that reads real
+  audio levels from `Service.audioSpectrum` (helper monitor capture, see below),
+  smoothly follows them at 33 ms cadence, rests at baseline when silent or
+  when capture is unavailable (never fake motion), and draws static baseline
+  bars when `Style.reduceMotion` is true. It is mounted centered inside the
+  Timer ring and in the commitment hero; the old radial card-center tick ring
+  was removed. Custom accent keeps an
   `accentDirty` draft so clicking Save (which first focuses the button and fires
   the input's focus-loss binding) cannot wipe the typed value; invalid input
   keeps the draft and shows an error, valid input normalizes and saves. Goal
@@ -172,7 +177,10 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   includes `PATH=/usr/local/bin:/usr/bin:/bin` so mpv can find `yt-dlp`; it caps
   active sound keys at 64, treats master volume 0 as no active children, and
   resets restart backoff (1→2→…→30 s) only after a 10 s stable helper run
-  (`stableTimer`). `playChime()` is gated only by `settings.notify` and is
+  (`stableTimer`). `AudioController` also parses helper stdout spectrum lines
+  (`{"spectrum":[0..100,...]}`) into `Service.audioSpectrum`, and reacts to
+  `audioActive` changes so a loaded auto-start focus session actually starts
+  the helper. `playChime()` is gated only by `settings.notify` and is
   independent of ambient `soundEnabled`.
 - Audio helper: `bin/omafocus-audio` validates/clamps the mixer message
   (`master`, `muted`, `sounds`, optional `streams` ≤ 8 with canonical URLs),
@@ -186,10 +194,17 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   and `AudioEngine.supervise()`: unexpected mpv exits are removed and reported
   once to stderr (`stream/sound <id> stopped (exit N)`) surfacing as
   `Service.audioError`; spawn failures also write a bounded stderr line.
-  SIGTERM during startup cleanup re-raises `_Stop`, and EOF/SIGTERM cleans
-  children and IPC sockets; stale marker processes are reaped by identity on
-  next start. `mpv` + `yt-dlp` are external runtime tools; the plugin itself
-  performs no network calls.
+  Opt-in `--spectrum` (passed by `AudioController`) starts a `SpectrumMonitor`
+  thread while at least one sound is active: it runs `/usr/bin/parec` on
+  `@DEFAULT_MONITOR@` (s16le 16 kHz mono), analyzes 1024-sample frames with a
+  pure-Python Hann-windowed radix-2 FFT into 24 log-spaced bands, smooths
+  attack/decay, and writes bounded JSON lines to stdout; when inactive it emits
+  one zero frame, and on spawn/EOF it backs off instead of faking motion. Tests
+  verify FFT tone placement, monitor JSON/zero behavior, and CLI `--spectrum`
+  start/stop. SIGTERM during startup cleanup re-raises `_Stop`, and EOF/SIGTERM
+  cleans children and IPC sockets; stale marker processes are reaped by identity
+  on next start. `mpv` + `yt-dlp` + `parec` are external runtime tools; the
+  plugin itself performs no network calls.
 - Commitment is flexible: `Model.setCommitment` arms before start or while
   idle/running/paused and does not require a Total Timer target (`totalSec == 0`
   is valid). Once started (`commitment.startedAt > 0`), `Service.committed` is
@@ -203,7 +218,22 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   `ownsKeyboard` drops, `focusedScreen` changes, or commitment clears. The lock
   and break keyCatcher only acts on unmodified Esc/Space (`plainKey`), so a
   blocked global chord such as `SUPER+SPACE` is swallowed without toggling the
-  timer.
+  timer. The commitment shield adds a console that keeps the lock intact:
+  - centered hero with timer, centered cava spectrum, current task, hold-Esc
+    progress; the active task row is selected after state load (`Qt.callLater`);
+  - left Tasks panel: checkboxes/Enter tick off, row click/T sets the current
+    session task, E edits inline (updates `session.task` when the active text
+    changed), N/add row adds a top-level task, arrows select/collapse;
+  - right Ambient panel: master mute/unmute + ±5% master volume buttons, 4-column
+    sound grid (built-ins + custom streams) with volume bars; click/Enter toggles
+    a sound, arrows select, +/-/Shift+Up/Down adjust selected sound volume, M
+    mutes;
+  - `Tab` switches Tasks/Ambient; inline inputs handle Esc press/release with the
+    same hold-Esc logic (ignoring auto-repeat releases so a held key cannot be
+    cancelled by key repeat), Tab blurs back to the keyCatcher, and keyboard focus
+    is never stolen back from an active inline input (`keyCatcher.focus: false`;
+    explicit forceActiveFocus on ownership/actions). Inline add focus is deferred
+    with `Qt.callLater` so the key event cannot steal focus back immediately.
 - `Service.isFocusBlocking` is focus running OR paused OR a started commitment
   even between saved segments; app and site blocking stay active while paused
   and clear on breaks/end. DND follows running focus only (restored while paused).

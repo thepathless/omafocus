@@ -82,6 +82,7 @@ Item {
   property alias hostsBusy: hosts.busy
   property alias hostsError: hosts.lastError
   property alias audioError: audio.lastError
+  property alias audioSpectrum: audio.spectrum
   property alias runningApps: blocker.runningAppClasses
   property alias blockerHiddenCount: blocker.hiddenCount
 

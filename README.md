@@ -62,6 +62,12 @@ every timer/blocking feature keep working without it).
   sessions** is enabled; **Stop all audio** stops it and turns the master off
   until you start it again. Custom stream volume changes are applied through
   mpv's IPC socket so a live stream is not restarted while dragging volume.
+- **Real cava-style equalizer** - a centered, mirrored 24-band audio spectrum
+  (48 bars) sits inside the Timer ring and in the commitment hero. It reacts to
+  the actual audio output while sounds are playing (captured from PipeWire/Pulse
+  monitor by the audio helper, using `parec`), not a fake animation; when silent
+  or capture is unavailable it rests flat, and reduced-motion renders a static
+  baseline.
 - **Appearance and visualizer** - defaults follow the active Omarchy theme;
   Settings adds accent (`Omarchy accent`, `Warning`, `Urgent`, or a validated
   custom hex), background glow, surface opacity, visualizer intensity, an
@@ -82,13 +88,17 @@ every timer/blocking feature keep working without it).
   and mouse wheels travel a useful distance without changing volumes.
 - **Flexible commitment mode** - arm it before starting or while already
   running, including open-ended Total Timer with no target. While committed the
-  room is locked behind exclusive shields and `ShortcutInhibitor`; plain
-  `Space` pauses/saves Total Timer (or pauses/resumes Pomodoro), and the lock
-  screen shows PAUSED/FOCUSING with elapsed/remaining time. Modified shortcuts
-  such as `SUPER+SPACE` are swallowed without acting. Hold plain `Esc` for
-  **10 seconds** to end commitment; time is always credited to Stats (abandoned
-  time is marked abandoned, never lost). DND/app/site blocking follow the focus
-  session; DND is restored after focus.
+  room is locked behind exclusive shields and `ShortcutInhibitor`, but the
+  lock itself is a focus console: plain `Space` pauses/saves Total Timer (or
+  pauses/resumes Pomodoro), the centered hero shows elapsed/remaining time,
+  the live cava spectrum, current task and hold-Esc progress, and you can still
+  manage **Tasks** (tick off, focus/change, edit, add) and **Ambient** sound
+  (mute/unmute, master volume, toggle/change sounds, adjust selected volume)
+  from its panels. `Tab` switches panels; every action is keyboard accessible.
+  Modified shortcuts such as `SUPER+SPACE` are swallowed without acting. Hold
+  plain `Esc` for **10 seconds** to end commitment; time is always credited to
+  Stats (abandoned time is marked abandoned, never lost). DND/app/site blocking
+  follow the focus session; DND is restored after focus.
 - **Break screen** - optional full-screen break overlay on every monitor; plain
   `Esc` dismisses it, plain `Space` starts/pauses the break.
 - **Theme-native and private** - colors come from Omarchy theme roles, every text
@@ -98,10 +108,12 @@ every timer/blocking feature keep working without it).
 
 ## Install
 
-Requires Omarchy 4.6 or newer with Quickshell and Hyprland. `python3` and `mpv`
-are already installed on Omarchy. The bundled offline loops work without
+Requires Omarchy 4.6 or newer with Quickshell and Hyprland. `python3`, `mpv` and
+`parec` are already installed on Omarchy. The bundled offline loops work without
 `yt-dlp`; add YouTube links only if `mpv` can use `yt-dlp` (already present on
-this machine; `pacman -S yt-dlp` elsewhere if missing).
+this machine; `pacman -S yt-dlp` elsewhere if missing). The audio-reactive
+equalizer captures the default PipeWire/Pulse output monitor via `parec`; if
+capture is unavailable it rests flat rather than showing fake motion.
 
 ```bash
 omarchy plugin add https://github.com/thepathless/omafocus.git --enable
@@ -168,6 +180,7 @@ Every page shows its current shortcut hints along the bottom edge.
 | Tasks | `↑/↓` select, `Enter` done, `E` edit, `N` new, `S` subtask, `Del` remove; inline `Enter` saves / `Esc` cancels |
 | Habits | `↑/↓` select, `Enter` toggle today, `E` edit, `N` new, `Del` remove |
 | Settings | `↑/↓` scroll, `Tab`/`Shift+Tab` move between controls (auto-scrolls into view), `Enter`/`Space` toggle, arrows/PageUp/PageDown/Home/End adjust sliders and spinners; focus fields and type normally |
+| Commitment console | `Tab` switch Tasks/Ambient · `↑/↓` select · `Enter` tick task / toggle sound · `T` set current task · `N` add task · `E` edit task · `M` mute/unmute sound · `+/-` or `Shift+↑/↓` selected sound volume · `Space` pause/save or pause/resume timer · hold `Esc` 10 s to end commitment; mouse clicks on checkboxes/rows/sound chips/buttons work too |
 | Break screen `Esc` / `Space` | Dismiss the break screen / start or pause break |
 
 ## Commitment mode: what it locks and what it cannot
@@ -182,7 +195,12 @@ While committed:
 - Quickshell `ShortcutInhibitor` tells Hyprland to ignore keybinds while the
   focused shield owns the keyboard, including `SUPER + SPACE` (omacast);
 - newly opened windows are closed or moved to `special:minimized`;
-- notifications are silenced (DND) and configured sites/apps are blocked.
+- notifications are silenced (DND) and configured sites/apps are blocked;
+- the Task panel lets you tick off tasks, set/change the current task, rename or
+  add tasks; the Ambient panel lets you mute/unmute, change master volume,
+  toggle or change sounds and adjust the selected sound volume;
+- the cava spectrum stays centered under the timer and reacts to real output
+  audio (when sounds are playing).
 
 **Honest limits:** this is a hard lock *inside Hyprland while the shell is
 alive*. A normal Wayland app cannot block TTY switching (`Ctrl+Alt+F*`), another

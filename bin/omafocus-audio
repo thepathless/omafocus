@@ -15,12 +15,15 @@ import shutil
 import signal
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 MPV = "/usr/bin/mpv"
+PAREC = "/usr/bin/parec"
 UID = os.getuid()
 MAX_LINE = 8192
 MAX_STREAMS = 8
@@ -29,8 +32,262 @@ STREAM_URL_RE = re.compile(r"https://www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{6,
 STOP_GRACE = 0.4
 CLEANUP_GRACE = 1.5
 STALE_GRACE = 0.3
+SPECTRUM_RATE = 16000
+SPECTRUM_FFT = 1024
+SPECTRUM_CHUNK_SAMPLES = 800  # 50 ms at 16 kHz -> ~20 updates/s
+SPECTRUM_BANDS = 24
+SPECTRUM_MIN_HZ = 60.0
+SPECTRUM_MAX_HZ = 7000.0
+SPECTRUM_BACKOFF = 5.0
 
 _CLEANING = False
+
+
+def _build_spectrum_tables():
+    n = SPECTRUM_FFT
+    bits = n.bit_length() - 1
+    rev = [0] * n
+    for i in range(n):
+        x = i
+        r = 0
+        for _ in range(bits):
+            r = (r << 1) | (x & 1)
+            x >>= 1
+        rev[i] = r
+    window = [0.5 - 0.5 * math.cos(2.0 * math.pi * i / (n - 1)) for i in range(n)]
+    stages = []
+    size = 2
+    while size <= n:
+        half = size // 2
+        step = n // size
+        twiddles = [
+            complex(math.cos(-2.0 * math.pi * (j * step) / n), math.sin(-2.0 * math.pi * (j * step) / n))
+            for j in range(half)
+        ]
+        stages.append((size, half, twiddles))
+        size *= 2
+    edges = [
+        SPECTRUM_MIN_HZ * (SPECTRUM_MAX_HZ / SPECTRUM_MIN_HZ) ** (i / float(SPECTRUM_BANDS))
+        for i in range(SPECTRUM_BANDS + 1)
+    ]
+    max_bin = n // 2
+    bins = []
+    gains = []
+    for i in range(SPECTRUM_BANDS):
+        lo = int(round(edges[i] * n / SPECTRUM_RATE))
+        hi = int(round(edges[i + 1] * n / SPECTRUM_RATE))
+        lo = max(1, min(max_bin - 1, lo))
+        hi = max(lo + 1, min(max_bin, hi))
+        center = math.sqrt(edges[i] * edges[i + 1])
+        # Gentle tilt so highs are visible in music without amplifying hiss.
+        gain = max(0.75, min(2.1, (center / 500.0) ** 0.28))
+        bins.append((lo, hi))
+        gains.append(gain)
+    return rev, window, stages, bins, gains
+
+
+_SPECTRUM_REV, _SPECTRUM_WINDOW, _SPECTRUM_STAGES, _SPECTRUM_BINS, _SPECTRUM_GAINS = _build_spectrum_tables()
+
+
+def _spectrum_fft(samples):
+    n = SPECTRUM_FFT
+    rev = _SPECTRUM_REV
+    window = _SPECTRUM_WINDOW
+    a = [complex(samples[rev[i]] * window[rev[i]], 0.0) for i in range(n)]
+    for size, half, twiddles in _SPECTRUM_STAGES:
+        for i in range(0, n, size):
+            for j in range(half):
+                t = twiddles[j] * a[i + j + half]
+                u = a[i + j]
+                a[i + j] = u + t
+                a[i + j + half] = u - t
+    return a
+
+
+def analyze_spectrum(samples):
+    """Return 24 normalized band levels (0..1) for 1024 s16le samples @16 kHz."""
+    if len(samples) < SPECTRUM_FFT:
+        padded = list(samples) + [0] * (SPECTRUM_FFT - len(samples))
+        samples = padded
+    spec = _spectrum_fft(samples[-SPECTRUM_FFT:])
+    scale = 4.0 / (SPECTRUM_FFT * 32768.0)
+    out = []
+    for (lo, hi), gain in zip(_SPECTRUM_BINS, _SPECTRUM_GAINS):
+        peak2 = 0.0
+        for k in range(lo, hi):
+            v = spec[k]
+            p = v.real * v.real + v.imag * v.imag
+            if p > peak2:
+                peak2 = p
+        amp = math.sqrt(peak2) * scale * gain
+        db = 20.0 * math.log10(max(amp, 1e-7))
+        level = (db + 70.0) / 55.0
+        out.append(max(0.0, min(1.0, level)))
+    return out
+
+
+class SpectrumMonitor:
+    """Optional monitor-capture spectrum tap for the QML equalizer."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._active = False
+        self._stop = threading.Event()
+        self._thread = None
+        self._last_emit = 0.0
+
+    def set_active(self, active):
+        active = bool(active)
+        with self._lock:
+            if active == self._active:
+                return
+            self._active = active
+            if active and self._thread is None:
+                self._thread = threading.Thread(
+                    target=self._run, name="omafocus-spectrum", daemon=True
+                )
+                self._thread.start()
+
+    def close(self):
+        self._stop.set()
+        with self._lock:
+            self._active = False
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=1.5)
+
+    def _is_active(self):
+        with self._lock:
+            return self._active
+
+    def _emit(self, bands, force=False):
+        now = time.monotonic()
+        if not force and now - self._last_emit < 0.025:
+            return
+        self._last_emit = now
+        line = json.dumps({"spectrum": bands}, separators=(",", ":")) + "\n"
+        try:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+        except (BrokenPipeError, OSError, ValueError):
+            self._stop.set()
+
+    def _start_capture(self):
+        cmd = [
+            PAREC,
+            "--device=@DEFAULT_MONITOR@",
+            "--format=s16le",
+            "--rate=%d" % SPECTRUM_RATE,
+            "--channels=1",
+            "--raw",
+            "--latency-msec=40",
+            "--client-name=omafocus-spectrum",
+        ]
+        try:
+            return subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                close_fds=True,
+            )
+        except OSError:
+            return None
+
+    @staticmethod
+    def _stop_capture(proc):
+        if proc is None:
+            return
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=0.25)
+        except (subprocess.TimeoutExpired, OSError):
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=0.5)
+            except (subprocess.TimeoutExpired, OSError):
+                pass
+        try:
+            if proc.stdout:
+                proc.stdout.close()
+        except OSError:
+            pass
+
+    def _run(self):
+        proc = None
+        history = []
+        smoothed = [0.0] * SPECTRUM_BANDS
+        zero_emitted = False
+        backoff_until = 0.0
+        chunk_bytes = SPECTRUM_CHUNK_SAMPLES * 2
+        try:
+            while not self._stop.is_set():
+                if not self._is_active():
+                    if proc is not None:
+                        self._stop_capture(proc)
+                        proc = None
+                    if not zero_emitted:
+                        self._emit([0] * SPECTRUM_BANDS, force=True)
+                        zero_emitted = True
+                    history = []
+                    smoothed = [0.0] * SPECTRUM_BANDS
+                    self._stop.wait(0.08)
+                    continue
+                zero_emitted = False
+                now = time.monotonic()
+                if now < backoff_until:
+                    self._stop.wait(min(0.25, backoff_until - now))
+                    continue
+                if proc is None or proc.poll() is not None:
+                    if proc is not None:
+                        self._stop_capture(proc)
+                        proc = None
+                    proc = self._start_capture()
+                    history = []
+                    smoothed = [0.0] * SPECTRUM_BANDS
+                    if proc is None:
+                        backoff_until = time.monotonic() + SPECTRUM_BACKOFF
+                        self._emit([0] * SPECTRUM_BANDS)
+                        self._stop.wait(0.2)
+                        continue
+                try:
+                    chunk = proc.stdout.read(chunk_bytes)
+                except (OSError, ValueError):
+                    chunk = b""
+                if not chunk:
+                    self._stop_capture(proc)
+                    proc = None
+                    backoff_until = time.monotonic() + 2.0
+                    self._stop.wait(0.15)
+                    continue
+                usable = (len(chunk) // 2) * 2
+                if usable <= 0:
+                    continue
+                samples = struct.unpack("<%dh" % (usable // 2), chunk[:usable])
+                history.extend(samples)
+                if len(history) < SPECTRUM_FFT:
+                    continue
+                raw = analyze_spectrum(history[-SPECTRUM_FFT:])
+                if len(history) > SPECTRUM_FFT:
+                    del history[:-SPECTRUM_FFT]
+                out = []
+                for i, value in enumerate(raw):
+                    prev = smoothed[i]
+                    factor = 0.62 if value > prev else 0.24
+                    cur = prev + (value - prev) * factor
+                    smoothed[i] = cur
+                    out.append(int(round(max(0.0, min(1.0, cur)) * 100)))
+                self._emit(out)
+        finally:
+            if proc is not None:
+                self._stop_capture(proc)
 
 
 def clamp_volume(value):
@@ -554,11 +811,17 @@ def process_line(line, engine):
     engine.sync(state)
 
 
-def run(sounds_dir, stream=None, cleanup_stale=True):
+def run(sounds_dir, stream=None, cleanup_stale=True, spectrum=False):
     global _CLEANING
     if stream is None:
         stream = sys.stdin.buffer
     engine = AudioEngine(sounds_dir)
+    monitor = SpectrumMonitor() if spectrum else None
+
+    def update_monitor():
+        if monitor is not None:
+            monitor.set_active(bool(engine.children))
+
     if cleanup_stale:
         try:
             cleanup_stale_players(sounds_dir, uid=engine.uid, exclude=(), mpv=engine.mpv)
@@ -579,6 +842,7 @@ def run(sounds_dir, stream=None, cleanup_stale=True):
                 ready = select.select([fd], [], [], 0.4)[0]
                 if not ready:
                     engine.supervise()
+                    update_monitor()
                     continue
                 chunk = os.read(fd, 65536)
                 if not chunk:
@@ -599,6 +863,7 @@ def run(sounds_dir, stream=None, cleanup_stale=True):
                     if len(line) > MAX_LINE:
                         continue
                     process_line(line, engine)
+                    update_monitor()
         else:
             while True:
                 line = read_bounded_line(stream)
@@ -607,11 +872,15 @@ def run(sounds_dir, stream=None, cleanup_stale=True):
                 if line is False:
                     continue
                 process_line(line, engine)
+                update_monitor()
     finally:
         _CLEANING = True
         try:
             engine.stop_all()
         finally:
+            if monitor is not None:
+                monitor.set_active(False)
+                monitor.close()
             _CLEANING = False
     return 0
 
@@ -626,9 +895,13 @@ def _handle_stop(signum, frame):
 
 
 def main(argv=None):
-    args = sys.argv[1:] if argv is None else argv
+    args = list(sys.argv[1:] if argv is None else argv)
+    spectrum = False
+    if "--spectrum" in args:
+        args = [arg for arg in args if arg != "--spectrum"]
+        spectrum = True
     if len(args) != 1:
-        sys.stderr.write("usage: omafocus-audio <soundsDir>\n")
+        sys.stderr.write("usage: omafocus-audio <soundsDir> [--spectrum]\n")
         return 2
     if not (os.path.isfile(MPV) and os.access(MPV, os.X_OK)):
         sys.stderr.write("omafocus-audio: %s not found\n" % MPV)
@@ -641,7 +914,7 @@ def main(argv=None):
             pass
     try:
         try:
-            return run(args[0])
+            return run(args[0], spectrum=spectrum)
         except (_Stop, KeyboardInterrupt):
             return 0
     finally:

@@ -15,6 +15,7 @@ Item {
   property bool restartPending: false
   property string lastError: ""
   property string lastSent: ""
+  property var spectrum: []
   property bool reconcilePending: false
   property int restartDelay: 1000
   readonly property int maxRestartDelay: 30000
@@ -113,14 +114,32 @@ Item {
     flushDebounce.restart()
   }
 
+  function handleSpectrumLine(line) {
+    var text = String(line || "")
+    if (text.length === 0 || text.length > 2048) return
+    var parsed = null
+    try {
+      parsed = JSON.parse(text)
+    } catch (error) {
+      return
+    }
+    if (!parsed || !Array.isArray(parsed.spectrum)) return
+    var out = []
+    for (var i = 0; i < 24 && i < parsed.spectrum.length; i++) {
+      var value = Number(parsed.spectrum[i])
+      out.push(isFinite(value) ? Math.max(0, Math.min(100, value)) : 0)
+    }
+    if (out.length > 0) root.spectrum = out
+  }
+
   Process {
     id: player
-    command: ["/usr/bin/python3", "-I", "-S", root.helperPath, root.soundsDir]
+    command: ["/usr/bin/python3", "-I", "-S", root.helperPath, root.soundsDir, "--spectrum"]
     stdinEnabled: true
     clearEnvironment: true
     environment: root.helperEnv
     stdout: SplitParser {
-      onRead: function(line) { /* helper is silent on stdout */ }
+      onRead: function(line) { root.handleSpectrumLine(line) }
     }
     stderr: SplitParser {
       onRead: function(line) { root.handleErrorLine(line) }
@@ -129,12 +148,14 @@ Item {
       root.started = true
       root.lastSent = ""
       root.lastError = ""
+      root.spectrum = []
       stableTimer.restart()
       root.flush()
     }
     onExited: function(code) {
       root.started = false
       root.lastSent = ""
+      root.spectrum = []
       stableTimer.stop()
       if (root.alive && root.service && root.service.ready && root.hasActiveSounds() && !root.restartPending) {
         root.restartPending = true
@@ -174,6 +195,7 @@ Item {
     function onStateChanged() { root.reconcile() }
     function onReadyChanged() { root.reconcile() }
     function onAudioStartedChanged() { root.reconcile() }
+    function onAudioActiveChanged() { root.reconcile() }
   }
 
   Component.onCompleted: {

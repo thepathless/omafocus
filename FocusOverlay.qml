@@ -172,14 +172,6 @@ Item {
         }
       }
 
-      EqVisualizer {
-        anchors.fill: parent
-        active: root.opened && (root.service ? root.service.visualizerActive === true : false)
-        tint: root.accentColor
-        intensity: root.service ? root.service.eqIntensity / 100 : 0.55
-        centerYOffset: Style.space(6)
-      }
-
       MouseArea {
         anchors.fill: parent
         onClicked: root.restoreKeyboard()

@@ -59,7 +59,7 @@ test('overlay exposes the shell open/close contract and routes views', () => {
     'OverlayWindow {', 'shown: root.opened', 'WlrLayershell.namespace',
     'views/RoomView.qml', 'views/StatsView.qml', 'views/TasksView.qml',
     'views/HabitsView.qml', 'views/SoundsView.qml', 'views/SettingsView.qml',
-    'Key_Escape', 'Key_Space', 'Text.PlainText', 'ControlModifier', 'shortcutsBar', 'EqVisualizer', 'handleKey'
+    'Key_Escape', 'Key_Space', 'Text.PlainText', 'ControlModifier', 'shortcutsBar', 'handleKey'
   ]) {
     assert.ok(src.includes(token), `FocusOverlay.qml missing ${token}`)
   }
@@ -169,7 +169,7 @@ test('minimal navigation catalog covers every page and new ambient sounds', () =
 
 test('windowed shell, editable tasks/habits and editable settings are present', () => {
   const overlay = qmlByName['FocusOverlay.qml']
-  for (const token of ['root.fullscreen', 'toggleFullscreen', 'action.fullscreen', 'returnFocus', 'sounds', 'handleKey', 'shortcutsBar', 'EqVisualizer', 'ControlModifier', 'Key_Tab', 'root.opened && (root.service']) {
+  for (const token of ['root.fullscreen', 'toggleFullscreen', 'action.fullscreen', 'returnFocus', 'sounds', 'handleKey', 'shortcutsBar', 'ControlModifier', 'Key_Tab', 'if (!root.opened) return']) {
     assert.ok(overlay.includes(token), `FocusOverlay missing ${token}`)
   }
   assert.ok(overlay.includes('width: root.fullscreen ? parent.width :'))
@@ -189,15 +189,17 @@ test('windowed shell, editable tasks/habits and editable settings are present', 
   const slider = qmlByName['components/ValueSlider.qml']
   for (const token of ['activeFocusOnTab: true', 'Keys.onPressed', 'adjust(', 'activeFocus']) assert.ok(slider.includes(token), `ValueSlider missing ${token}`)
   const eq = qmlByName['components/EqVisualizer.qml']
-  for (const token of ['Style.reduceMotion', 'Style.duration', 'requestPaint']) assert.ok(eq.includes(token), `EqVisualizer missing ${token}`)
+  for (const token of ['Style.reduceMotion', 'Style.duration', 'requestPaint', 'bandCount', 'property var bands', 'function stepLevels', 'Canvas {']) assert.ok(eq.includes(token), `EqVisualizer missing ${token}`)
+  const room = qmlByName['views/RoomView.qml']
+  for (const token of ['EqVisualizer', 'audioSpectrum', 'visualizerActive']) assert.ok(room.includes(token), `RoomView missing ${token}`)
   const stats = qmlByName['views/StatsView.qml']
   for (const token of ['yearCells', 'openYearMonth', 'selectedYearMonth', 'miniCal', 'handleKey']) assert.ok(stats.includes(token), `StatsView missing ${token}`)
   const lock = qmlByName['controllers/LockController.qml']
-  for (const token of ['todayFocusSec', 'pausedState', 'Key_Space', 'service.toggle()']) {
+  for (const token of ['todayFocusSec', 'pausedState', 'Key_Space', 'service.toggle()', 'EqVisualizer', 'audioSpectrum', 'lock.tasks', 'lock.ambient', 'lock.currentTask', 'addTaskFromInput', 'saveTaskEdit', 'adjustSelectedSoundVolume', 'toggleMasterSound', 'PlainText']) {
     assert.ok(lock.includes(token), `LockController missing ${token}`)
   }
   const service = qmlByName['Service.qml']
-  for (const token of ['todayFocusSec', 'audioActive', 'setDayResetMin', 'setFullscreen', 'isFocusSession']) {
+  for (const token of ['todayFocusSec', 'audioActive', 'audioSpectrum', 'setDayResetMin', 'setFullscreen', 'isFocusSession']) {
     assert.ok(service.includes(token), `Service missing ${token}`)
   }
 })
@@ -267,19 +269,19 @@ test('controllers pass required environments and hardening fixes are wired', () 
     assert.ok(notify.includes(token), `NotifyController missing ${token}`)
   }
   const audio = qmlByName['controllers/AudioController.qml']
-  for (const token of ['"PATH":', 'i < 64', 'stableTimer', 'onTriggered: root.restartDelay = 1000', 'handleErrorLine', 'suppressErrorClear', 'handleAudioFailure']) {
+  for (const token of ['"PATH":', 'i < 64', 'stableTimer', 'onTriggered: root.restartDelay = 1000', 'handleErrorLine', 'suppressErrorClear', 'handleAudioFailure', 'handleSpectrumLine', '--spectrum', 'onAudioActiveChanged']) {
     assert.ok(audio.includes(token), `AudioController missing ${token}`)
   }
   const serviceSrc = qmlByName['Service.qml']
-  for (const token of ['function handleAudioFailure', 'Model.setSoundVolume(root.state, key, 0']) {
+  for (const token of ['function handleAudioFailure', 'Model.setSoundVolume(root.state, key, 0', 'property alias audioSpectrum: audio.spectrum']) {
     assert.ok(serviceSrc.includes(token), `Service missing ${token}`)
   }
   const startBody = audio.slice(audio.indexOf('onStarted: function() {'), audio.indexOf('onExited: function(code) {'))
   assert.ok(!startBody.includes('restartDelay = 1000'), 'AudioController must not reset backoff on every spawn')
   const lock = qmlByName['controllers/LockController.qml']
-  assert.ok(lock.includes('if (!activeFocus && root.holding) root.cancelHold()'))
+  assert.ok(lock.includes('if (!activeFocus && root.holding && !taskAddInput.activeFocus && !taskEditInput.activeFocus) root.cancelHold()'))
   assert.ok(lock.includes('function plainKey(event)'), 'LockController must ignore modified Space/Escape shortcuts')
-  for (const token of ['Key_Escape && plainKey(event)', 'Key_Space && plainKey(event)']) {
+  for (const token of ['event.key === Qt.Key_Escape && root.plainKey(event)', 'event.key === Qt.Key_Space && root.plainKey(event)', 'if (event.isAutoRepeat)', 'focus: false']) {
     assert.ok(lock.includes(token), `LockController missing ${token}`)
   }
   for (const rel of ['views/RoomView.qml', 'views/StatsView.qml', 'views/TasksView.qml', 'views/HabitsView.qml', 'views/SoundsView.qml', 'views/SettingsView.qml']) {
@@ -298,11 +300,12 @@ test('controllers pass required environments and hardening fixes are wired', () 
   assert.ok(readRepoFile('bin/omafocus-hosts').includes('would exceed'), 'hosts helper must bound projected output')
   assert.ok(readRepoFile('bin/omafocus-state').includes('ensure_ascii=False'), 'state helper must not expand UTF-8 on read')
   const audioHelper = readRepoFile('bin/omafocus-audio')
-  for (const token of ['def supervise', 'select.select', 'stream %s', 'except _Stop:']) {
+  for (const token of ['def supervise', 'select.select', 'stream %s', 'except _Stop:', 'class SpectrumMonitor', 'def analyze_spectrum', '--spectrum', 'SPECTRUM_BANDS']) {
     assert.ok(audioHelper.includes(token), `audio helper missing ${token}`)
   }
   const audioTest = readRepoFile('tests/test_audio_helper.py')
   assert.ok(audioTest.lastIndexOf('if __name__ == "__main__"') > audioTest.indexOf('class StreamTests'), 'direct audio test run must include StreamTests')
+  assert.ok(audioTest.includes('class SpectrumTests'), 'audio helper spectrum tests missing')
 })
 
 test('Settings and views keep keyboard, validation and focus fixes', () => {

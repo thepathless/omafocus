@@ -2,33 +2,79 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// Ambient radial equalizer + "cover" disc behind the timer and commitment lock.
-// It is a visual vibe, not a microphone analyser; motion stops with Style.reduceMotion.
+// Centered cava-style mirrored spectrum bars. Real audio bands come from the
+// helper's monitor capture; when silent/unavailable the bars rest at baseline.
+// Motion stops for Style.reduceMotion.
 Item {
   id: root
   property bool active: false
   property color tint: Commons.Color.accent
   property real intensity: 0.55
-  property real centerYOffset: 0
-  property real phase: 0
+  property var bands: []
+  property int bandCount: 24
   readonly property bool animate: active && !Style.reduceMotion
+  property var levels: []
+  property double lastTickMs: 0
+
+  function resetLevels() {
+    var out = []
+    for (var i = 0; i < root.bandCount; i++) out.push(0)
+    root.levels = out
+    if (eqCanvas) eqCanvas.requestPaint()
+  }
+
+  function stepLevels(nowMs) {
+    if (!root.active || !root.animate) return false
+    var dt = root.lastTickMs > 0 ? Math.min(0.12, Math.max(0.008, (nowMs - root.lastTickMs) / 1000)) : 0.033
+    root.lastTickMs = nowMs
+    var arr = root.levels && root.levels.length === root.bandCount ? root.levels.slice() : []
+    while (arr.length < root.bandCount) arr.push(0)
+    var changed = false
+    var bands = root.bands
+    for (var i = 0; i < root.bandCount; i++) {
+      var target = 0
+      if (bands && i < bands.length) {
+        var raw = Number(bands[i])
+        if (isFinite(raw)) target = Math.max(0, Math.min(1, raw / 100))
+      }
+      var cur = Number(arr[i]) || 0
+      var speed = target > cur ? 13.0 : 5.2
+      var next = cur + (target - cur) * (1 - Math.exp(-speed * dt))
+      if (Math.abs(next - target) < 0.003) next = target
+      if (Math.abs(next - cur) > 0.0005) changed = true
+      arr[i] = next
+    }
+    root.levels = arr
+    return changed
+  }
 
   onActiveChanged: {
-    if (!active) root.phase = 0
-    eqCanvas.requestPaint()
+    if (!active) {
+      resetLevels()
+      lastTickMs = 0
+    }
+    if (eqCanvas) eqCanvas.requestPaint()
   }
-  onIntensityChanged: eqCanvas.requestPaint()
-  onTintChanged: eqCanvas.requestPaint()
-  onWidthChanged: eqCanvas.requestPaint()
-  onHeightChanged: eqCanvas.requestPaint()
+  onBandsChanged: {
+    if (!animate && eqCanvas) eqCanvas.requestPaint()
+  }
+  onIntensityChanged: if (eqCanvas) eqCanvas.requestPaint()
+  onTintChanged: if (eqCanvas) eqCanvas.requestPaint()
+  onWidthChanged: if (eqCanvas) eqCanvas.requestPaint()
+  onHeightChanged: if (eqCanvas) eqCanvas.requestPaint()
+  onBandCountChanged: resetLevels()
+
+  Component.onCompleted: {
+    resetLevels()
+    lastTickMs = Date.now()
+  }
 
   Timer {
-    interval: 45
+    interval: 33
     repeat: true
     running: root.animate
     onTriggered: {
-      root.phase += 0.055
-      eqCanvas.requestPaint()
+      if (root.stepLevels(Date.now())) eqCanvas.requestPaint()
     }
   }
 
@@ -38,7 +84,7 @@ Item {
     opacity: root.active ? 1 : 0
 
     Behavior on opacity {
-      NumberAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic }
+      NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic }
     }
 
     onPaint: {
@@ -48,86 +94,44 @@ Item {
       var w = width
       var h = height
       if (w <= 1 || h <= 1) return
-      var cx = w / 2
-      var cy = h / 2 + root.centerYOffset
-      var minSide = Math.min(w, h)
+
+      var n = Math.max(1, root.bandCount)
+      var bars = n * 2
+      var pad = Math.max(1, Style.space(2))
+      var gap = Math.max(2, Math.min(Style.space(4), w / 190))
+      var bw = Math.max(2, Math.min(Style.space(6), (w - pad * 2 - gap * (bars - 1)) / bars))
+      var centerX = w / 2
+      var baseY = h - pad
+      var maxH = Math.max(Style.space(6), h - pad * 2)
       var power = Math.max(0, Math.min(1, root.intensity))
+      var amplitude = 0.55 + 0.45 * power
       var tint = root.tint
-      var fg = Commons.Color.foreground
+
       function rgba(color, alpha) {
         return "rgba(" + Math.round(color.r * 255) + "," + Math.round(color.g * 255) + ","
           + Math.round(color.b * 255) + "," + alpha + ")"
       }
-      var pulse = 0.5 + 0.5 * Math.sin(root.phase * 0.7)
-      var discR = minSide * (0.305 + 0.004 * pulse)
 
-      // Soft cover glow
-      var glow = ctx.createRadialGradient(cx, cy, discR * 0.1, cx, cy, discR * 1.55)
-      glow.addColorStop(0, rgba(tint, 0.055 + 0.055 * power))
-      glow.addColorStop(0.55, rgba(tint, 0.02 + 0.025 * power))
-      glow.addColorStop(1, rgba(tint, 0))
-      ctx.fillStyle = glow
-      ctx.fillRect(0, 0, w, h)
+      var grad = ctx.createLinearGradient(0, baseY, 0, baseY - maxH)
+      grad.addColorStop(0, rgba(tint, 0.34))
+      grad.addColorStop(0.55, rgba(tint, 0.68))
+      grad.addColorStop(1, rgba(tint, 1.0))
 
-      // Cover disc and concentric rings
-      ctx.beginPath()
-      ctx.arc(cx, cy, discR, 0, Math.PI * 2)
-      ctx.fillStyle = rgba(tint, 0.018 + 0.022 * power)
-      ctx.fill()
-      ctx.strokeStyle = rgba(fg, 0.07)
-      ctx.lineWidth = Math.max(1, minSide * 0.0014)
-      ctx.stroke()
-
-      for (var ring = 1; ring <= 4; ring++) {
-        ctx.beginPath()
-        ctx.arc(cx, cy, discR * (0.42 + ring * 0.145), 0, Math.PI * 2)
-        ctx.strokeStyle = rgba(fg, 0.035 + 0.01 * ring)
-        ctx.lineWidth = Math.max(1, minSide * 0.0009)
-        ctx.stroke()
+      var levels = root.levels
+      var reduceMotion = !root.animate
+      for (var i = 0; i < n; i++) {
+        var lvl = reduceMotion ? 0 : (levels && i < levels.length ? Number(levels[i]) || 0 : 0)
+        lvl = Math.max(0, Math.min(1, lvl))
+        var barH = Math.max(Style.space(2), maxH * (0.055 + 0.945 * Math.pow(lvl, 0.85)) * amplitude)
+        var topY = baseY - barH
+        var leftX = centerX - bw - i * (bw + gap)
+        var rightX = centerX + i * (bw + gap)
+        ctx.globalAlpha = 0.42 + 0.58 * Math.pow(lvl, 0.65)
+        ctx.fillStyle = grad
+        ctx.fillRect(leftX, topY, bw, barH)
+        ctx.fillRect(rightX, topY, bw, barH)
       }
-
-      // Slow rotating arcs on the cover
-      for (var a = 0; a < 3; a++) {
-        var start = root.phase * (0.35 + a * 0.12) + a * 2.1
-        var span = 0.55 + 0.25 * Math.sin(root.phase * 0.8 + a)
-        ctx.beginPath()
-        ctx.arc(cx, cy, discR * (0.67 + a * 0.115), start, start + span)
-        ctx.strokeStyle = rgba(tint, 0.08 + 0.06 * power)
-        ctx.lineWidth = Math.max(1, minSide * 0.0012)
-        ctx.stroke()
-      }
-
-      // Radial equalizer bars around the cover
-      var bars = 72
-      var baseR = discR * 1.055
-      ctx.lineCap = "round"
-      var lineW = Math.max(2, minSide * 0.0042)
-      for (var i = 0; i < bars; i++) {
-        var ang = (i / bars) * Math.PI * 2 - Math.PI / 2
-        var wave = 0.5 + 0.5 * Math.sin(i * 1.31 + root.phase * 1.75)
-        var wave2 = 0.5 + 0.5 * Math.sin(i * 0.47 - root.phase * 1.05 + 1.2)
-        var energy = Math.pow(wave * 0.65 + wave2 * 0.35, 1.7)
-        var len = minSide * (0.008 + 0.072 * energy * (0.35 + 0.65 * power))
-        var inner = baseR
-        var outer = baseR + len
-        var x1 = cx + Math.cos(ang) * inner
-        var y1 = cy + Math.sin(ang) * inner
-        var x2 = cx + Math.cos(ang) * outer
-        var y2 = cy + Math.sin(ang) * outer
-        ctx.beginPath()
-        ctx.moveTo(x1, y1)
-        ctx.lineTo(x2, y2)
-        ctx.strokeStyle = rgba(tint, 0.10 + 0.34 * energy * (0.4 + 0.6 * power))
-        ctx.lineWidth = lineW
-        ctx.stroke()
-      }
-
-      // Subtle outer halo ring
-      ctx.beginPath()
-      ctx.arc(cx, cy, baseR + minSide * 0.012, 0, Math.PI * 2)
-      ctx.strokeStyle = rgba(fg, 0.035)
-      ctx.lineWidth = Math.max(1, minSide * 0.001)
-      ctx.stroke()
+      ctx.globalAlpha = 1
     }
   }
 }
