@@ -1,9 +1,11 @@
-# Journal feature research and proposal (2026-12-19, not implemented yet)
+# Journal feature research and proposal (2026-12-19, implemented in 0.4.2)
 
 This is a design exploration for the idea of adding a private study/life
 journal to OmaFocus, with Hex dictation and optional OpenCode-assisted
 reflection. No product code was written for this yet; it should be agreed and
 specced before implementation.
+
+> **Implemented in 0.4.2.** See `docs/superpowers/specs/2026-12-19-journal-and-liquid-glass-fixes-design.md` for the final design. Open questions resolved: files live in `~/Documents/Journal`; Journal is the 7th nav page (`Ctrl+7`); mood/tags/search/timeline + OpenCode extraction of NEET PG/GT scores, weak subjects, study hours, questions, to-dos, personal life and relationships plus cumulative profile synthesis are implemented; parsing runs automatically in the background on saved non-empty entries through the local OpenCode CLI with the free DeepSeek V4.1 Flash model; dictation uses the configured Omarchy backend via `omarchy-dictation` and keeps the editor focused for its paste.
 
 ## What journaling apps do well
 

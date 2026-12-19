@@ -18,8 +18,8 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 
 | File | Role |
 | --- | --- |
-| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.4.1. |
-| `Service.qml` | State owner: loads/migrates/saves via `omafocus-state`, tick/actions, notifications/chime, appearance/stream/delete/audio-failure actions, Liquid Glass palette/token derivation, child controllers. |
+| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.4.2. |
+| `Service.qml` | State owner: loads/migrates/saves via `omafocus-state`, tick/actions, notifications/chime, appearance/stream/delete/audio-failure actions, Liquid Glass palette/token derivation, child controllers (including `JournalController`), `journal` accessor and `flushJournal()`. |
 | `Theme.js` | Neutral presentation palette for Liquid Glass (dark/light `#f5f5f7` / `#1d1d1f` foreground, neutral glass base/panel/rim fills and alphas) and `Liberation Sans` UI font choice. No accent/status colors; those stay on Omarchy theme roles. No state or I/O. |
 | `Model.js` | Pure schema v2 model, v1 migration, timer segments, day split credit, stats, year mini-month data, tasks, habits, settings, custom YouTube stream validation, hidden sounds, appearance, plain-text helper. |
 | `controllers/NotifyController.qml` | Queries/sets/restores Omarchy DND via `omarchy-shell notifications isDnd/setDnd` with explicit environment. |
@@ -27,16 +27,18 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 | `controllers/BlockController.qml` | Hyprland toplevel app blocking (close new, hide/restore existing) without root; async refresh settle timers. |
 | `controllers/HostsBlock.qml` | Timeout-wrapped pkexec lifecycle for the root hosts helper; stale marker recovery. |
 | `controllers/AudioController.qml` | Supervises the long-lived `omafocus-audio` helper with `--spectrum`, writes bounded mixer JSON lines, parses real audio spectrum frames and stream/sound failure lines. |
-| `views/*.qml` | `RoomView` timer page (open-ended Total Timer / Pomodoro switch, Reset pill + notice, centered cava equalizer ring), Stats with live year mini-month calendars, card-grid Ambient with streams/delete/restore, editable Tasks/Habits, Settings with Appearance, custom accent draft, domain validation, auto-scroll and full keyboard control. |
+| `controllers/JournalController.qml` | Journal I/O state owner: helper list/read/write/analyze processes, debounced autosave, stale-write protection, queued background OpenCode analysis, dictation via the configured Omarchy backend. No filesystem access or shell strings in QML. |
+| `views/*.qml` | `RoomView` timer page (open-ended Total Timer / Pomodoro switch, Reset pill + notice, centered cava equalizer ring), Stats with live year mini-month calendars, card-grid Ambient with streams/delete/restore, editable Tasks/Habits, Settings with Appearance, custom accent draft, domain validation, auto-scroll and full keyboard control, and Journal (calm day editor, timeline/search, mood/tags, dictation button, OpenCode insights/profile). |
 | `components/EqVisualizer.qml` | Centered mirrored 48-bar cava-style spectrum canvas (24 bands) with smoothing, real audio input, static baseline under reduced motion. |
-| `components/GlassSheen.qml` | Transparent Liquid Glass finish only: specular top-left reflection, soft lower-right depth, thin spectral rim curves and top highlight. No opaque fill, no fake wallpaper; real desktop blur/refraction comes from Hyprland behind the low-alpha surface. |
+| `components/GlassSheen.qml` | Transparent Liquid Glass finish only: specular top-left reflection, diagonal sheen, subtle lower-right depth and top rim highlight tinted with the active Omarchy accent. No opaque fill, no fake wallpaper, no decorative scribble/rim strokes; real desktop blur comes from Hyprland layer rules behind the low-alpha surface. |
 | `components/ValueSlider.qml` | Keyboard-focusable appearance slider (`←/→/↑/↓`, Shift ±5, PageUp/Down ±10, Home/End) with focus ring. |
 | `bin/omafocus-state` | Python3 `-I` stdlib helper: verified 0700/0600 bounded state read/write, compact UTF-8 line-framed stdin write. |
 | `bin/omafocus-audio` | Python3 `-I -S` stdlib mpv supervisor: one mpv per active sound, loop or yt-dlp stream, IPC volume for streams, child supervision, cleanup on EOF/SIGTERM, opt-in `--spectrum` monitor capture + pure-Python 24-band FFT. |
 | `bin/omafocus-hosts` | Optional root-owned bash helper: `/etc/hosts` marker block, IPv4+IPv6, domain validation, 200 max, projected-output size bound. |
+| `bin/omafocus-journal` | Python3 `-I -S` stdlib Journal helper: `list`/`read`/`write`/`analyze`, private `0700`/`0600` atomic Markdown under `~/Documents/Journal/YYYY/YYYY-MM-DD.md`, derived `.omafocus/analysis/` JSON, deterministic cumulative profile, symlink/FIFO/oversize refusal, bounded OpenCode child (`90 s` timeout, `--agent plan`, validated JSON). |
 | `sounds/*.ogg` | 16 bundled loops normalised to about -21 LUFS integrated (peak-limited), each under 512 KiB (~4.5 MiB total); CC0/PD plus CC BY `thunderstorm.ogg`, credits in `SOUNDS_ATTRIBUTION.md`. |
-| `i18n/en.json` | English catalog, including mode-specific footer shortcuts, Appearance/Stream labels, lock console labels/hints and validation messages. |
-| `tests/` | `model.test.mjs` (43), `qa.test.mjs` (18), `test_state_helper.py` (15), `test_audio_helper.py` (25), `test_hosts_helper.py` (14). |
+| `i18n/en.json` | English catalog, including mode-specific footer shortcuts, Appearance/Stream labels, lock console labels/hints, Journal UI/status/insight labels and validation messages. |
+| `tests/` | `model.test.mjs`, `qa.test.mjs`, `test_state_helper.py`, `test_audio_helper.py`, `test_hosts_helper.py`, `test_journal_helper.py` (see `docs/project/hardening.md` for current counts). |
 | `docs/project/` | Memo (approved), research (2026-12-16/18/19 incl. Liquid Glass source notes and journal proposal), audits, history, hardening, technical. |
 | `docs/superpowers/` | Approved architecture proposal and build plan. |
 
@@ -59,7 +61,11 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 - Quickshell injects `service` into `BarWidget.qml` and `FocusOverlay.qml`
   (they declare `property var service`). Only `Service.qml` owns state.
 - Pages live in `state.ui.view`: `timer` (default), `stats`, `tasks`, `habits`,
-  `sounds`, `settings`; legacy `room` and `pomodoro` map to `timer`. The timer
+  `sounds`, `settings`, `journal`; legacy `room` and `pomodoro` map to `timer`.
+  Top nav order is Timer, Stats, Ambient, Tasks, Habits, Settings, Journal;
+  `Ctrl+1`–`Ctrl+7` map to that order (`Ctrl+7` = Journal). The nav row sits in
+  `navArea` between the wordmark and right-side controls so seven items do not
+  overlap `Today` on narrower screens. The timer
   page has a minimal `Total Timer` / `Pomodoro` mode switch; switching while
   idle calls `Model.setMode` (`study` = Total Timer, `pomodoro`). Mode changes
   are blocked while a timer is active or commitment is armed, and the mode
@@ -96,42 +102,51 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
   finish. The bottom `shortcutsBar` displays `shortcuts.<view>` (or
   `shortcuts.timerStudy` on the study Timer page) from `i18n/en.json`.
 - Key routing: `keyCatcher` owns global keys when the overlay is open:
-  `Escape` hides/returns, `Ctrl+1..6` switches pages, `F` toggles fullscreen,
-  unmodified `Space` toggles the timer, and the active view's
-  `handleKey(event)` runs first (each view ignores Ctrl/Alt/Meta so system
-  shortcuts cannot trigger page actions; `RoomView`: M/R/C/1-3; `StatsView`:
-  tabs/months/year Enter, Up/Down only on Month; `SoundsView`: row-aware arrows,
-  Shift+arrows/±, Enter, Del, A, M master, S stop-all, R restore;
-  `TasksView`/`HabitsView`: arrows, Enter, E, N, Delete only (not Backspace),
-  S subtask, Left/Right collapse/expand in Tasks; `SettingsView`: wheel/arrow
-  scroll). Each view gets a `returnFocus` callback
-  restoring `keyCatcher`. `card` has a fallback handler for Tab/Escape/Ctrl+1-6/F
-  and forwards Up/Down/PageUp/PageDown to the active view when a Settings
-  control owns focus, so arrow scrolling still works on a focused Button.
-  Settings buttons set `focusable: true` (`activeFocusOnTab`), inputs set
-  `activeFocusOnTab: true` with select-all on focus,
-  `NumberField.field.activeFocusOnTab: true`, and `ValueSlider` implements its
-  own arrows/Page/Home/End with a focus border. Qt Tab traversal moves between
-  controls; `SettingsView.focusedItem` binds `Window.window.activeFocusItem` and
-  `ensureFocusVisible()` scrolls the focused control into the viewport (tested
-  to page through and wrap all controls). Enter/Space activate a focused Button
-  rather than toggling the timer. Clicks on non-focusable rows/cards/buttons call
-  `focusRoom()` to clear lingering text-input focus; add/save actions defer
-  `returnFocus` with `Qt.callLater` so the accepting Return key cannot also
-  toggle the selected card/task. The task add field accepts Escape
-  (`event.accepted = true`) and clears `parentId`; editing selects the full
-  existing text after the model binding settles (`Qt.callLater(...selectAll())`)
-  so typing replaces instead of appending.
-- Smooth scrolling: every vertical `Flickable` uses Omarchy's `WheelScroll` with
-  `Style.touchpadScrollFactor` (3.0) and a deliberate `stepHeight`; volume drags
-  are separate MouseAreas and wheels over cards only scroll.
-- Stats: `Model.yearMonths` returns 12 months each with
-  `{month, secs, offset, days}` so Year tiles render a mini 7-column calendar
-  heatmap (today outlined, blank padding dimmed). `Service.showStatsMonth(year,
-  month)` computes the month offset and switches `statsTab` to `month`; key
-  handling selects a month tile and opens it with Enter. Up/Down no longer
-  mutates hidden `monthOffset` on Day/Week tabs.
-- Settings Appearance: `settings.appearance = { theme: "omarchy"|"liquid-glass", accent: "theme"|"warning"|"urgent"|"custom", customAccent: "#rrggbb" (3-digit expanded), glow: 0..100, opacity: 55..100, eqVisualizer: bool, eqIntensity: 0..100 }`.
+  `Escape` hides/returns (flushing a pending Journal draft), `Ctrl+1..7`
+  switches pages, `F` toggles fullscreen, unmodified `Space` toggles the timer,
+  and the active view's `handleKey(event)` runs first.
+- **Journal:** `bin/omafocus-journal` stores one Markdown file per day at
+  `~/Documents/Journal/YYYY/YYYY-MM-DD.md` (frontmatter `date`, `mood` 0–5,
+  JSON-array `tags`; body preserved in plain text), with derived analysis in
+  `~/Documents/Journal/.omafocus/analysis/YYYY-MM-DD.json`. Dirs are `0700`,
+  files `0600`, writes atomic; symlinks, FIFOs, hardlinks, group/world-writable
+  files and oversize input are refused; `Documents` is never created on read.
+  `JournalController` owns debounced 650 ms autosave, defers day switches and
+  overlay close behind pending writes, retries stale edits, refreshes the list
+  after saves, and keeps a saved entry even if OpenCode fails. `JournalView`
+  auto-focuses the editor after reveal, supports timeline/search, mood 1–5,
+  tag add/remove, word count/save status, and shortcuts `Ctrl+D` dictation,
+  `Ctrl+S` save, `F10`/`F11` start/stop dictation, `Alt+M` cycle mood, `Alt+G`
+  tags, `Alt+F` search, `Alt+<-/->` day, `Alt+T` today, `Alt+R` analyze.
+  Dictation launches `<omarchyRoot>/bin/omarchy-dictation start|stop` (the
+  configured Omarchy backend; Hex here, never hardcoded in QML) and restores
+  editor focus so the adapter's paste lands at the cursor; the user's existing
+  Hyprland F10/F11 (XF86PickupPhone/HangupPhone) binds call the same adapter.
+  After a saved non-empty entry, `analyze` spawns `/usr/bin/opencode run
+  --agent plan --model opencode/deepseek-v4.1-flash-free --format json
+  --archived` (90 s timeout, bounded output, `/tmp` cwd, no file args) with the
+  entry text, manual mood/tags and derived-profile excerpt. The prompt wraps
+  the entry as untrusted data; the helper extracts the final JSON object and
+  clamps/validates every field (`mood`, `neetPgScore`, `gtScore`, `studyHours`,
+  `questionsDone`, `weakSubjects`, `todos`, `personalLife`, `relationships`,
+  `tags`, `summary`, `profileNote`). Unchanged `contentHash` skips OpenCode;
+  empty entries clear their analysis. The cumulative profile is recomputed
+  deterministically from all analyses (tag/weak-subject counts, study/question
+  totals, score history, mood average, recent to-dos/personal/relationship
+  notes and the latest profile synthesis note). `OMAFOCUS_OPENCODE_BIN`,
+  `OMAFOCUS_OPENCODE_MODEL` and `OMAFOCUS_ANALYZE_TIMEOUT` can override defaults
+  for tests/other setups; failures are shown in the insights card with a Retry
+  / Analyze now action and never block editing/saving.
+- **Other view keys and scrolling:** `RoomView` M/R/C/1-3; `StatsView` tabs/months/year Enter with Up/Down only on Month and `yearMonths` mini heatmaps; `SoundsView` row-aware arrows, Shift+arrows/±, Enter, Del, A, M master, S stop-all, R restore; `TasksView`/`HabitsView` arrows, Enter, E, N, Delete only (not Backspace), S subtask, Left/Right collapse/expand; `SettingsView` wheel/arrow scroll, Tab-focusable buttons, `activeFocusOnTab` inputs, select-all on focus, `ensureFocusVisible()` auto-scroll, validated custom accent/domain drafts and NumberField/ValueSlider keyboard support. Non-focusable clicks call `focusRoom()`; add/save actions defer `returnFocus` with `Qt.callLater`; task/habit edit selects the existing value so typing replaces instead of appending. Every vertical `Flickable` uses Omarchy `WheelScroll` (`Style.touchpadScrollFactor`, 3×) with deliberate step heights; volume drags have separate MouseAreas so wheel over cards only scrolls.
+- **Liquid Glass feedback fixes (0.4.2):** `GlassSheen` no longer draws Bezier
+  rim strokes (the unwanted top-right scribble art); it keeps only specular
+  gradients, a faint accent-tinted top rim and a reduced lower-right depth
+  shade (`0.07` dark / `0.04` light). `FocusOverlay`'s `OverlayWindow` is shown
+  only while `root.opened && !service.committed`, so the workspace timer cannot
+  ghost through the transparent commitment shield; when commitment ends the
+  overlay returns and focus is restored. `GlassSheen` still uses the active
+  `Service.accentColor` and no geometry/radii changed.
+- **Settings Appearance:** `settings.appearance = { theme: "omarchy"|"liquid-glass", accent: "theme"|"warning"|"urgent"|"custom", customAccent: "#rrggbb" (3-digit expanded), glow: 0..100, opacity: 55..100, eqVisualizer: bool, eqIntensity: 0..100 }`.
   Defaults follow the Omarchy theme (`theme: "omarchy"`, accent `theme`, glow
   55, opacity 98, visualizer true, intensity 55);
   `Model.setAppearance` validates/merges and rejects unknown themes back to

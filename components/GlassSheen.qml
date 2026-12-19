@@ -55,43 +55,24 @@ Item {
 
       // Diagonal glass reflection.
       var sweep = ctx.createLinearGradient(0, 0, width * 0.9, height * 0.9)
-      sweep.addColorStop(0, rgba(rim, isLight ? 0.30 : 0.085))
+      sweep.addColorStop(0, rgba(tint, isLight ? 0.10 : 0.025))
       sweep.addColorStop(0.24, rgba(rim, isLight ? 0.06 : 0.015))
       sweep.addColorStop(0.55, rgba(rim, 0))
       sweep.addColorStop(1, rgba(rim, isLight ? 0.10 : 0.03))
       ctx.fillStyle = sweep
       ctx.fillRect(0, 0, width, height)
 
-      // Soft inner depth along the lower-right rim.
+      // Soft inner depth along the lower-right rim, kept subtle behind timers.
       var depth = ctx.createLinearGradient(width, height, width * 0.55, height * 0.55)
-      depth.addColorStop(0, rgba(Qt.rgba(0, 0, 0, 1), isLight ? 0.08 : 0.16))
+      depth.addColorStop(0, rgba(Qt.rgba(0, 0, 0, 1), isLight ? 0.04 : 0.07))
       depth.addColorStop(1, rgba(Qt.rgba(0, 0, 0, 1), 0))
       ctx.fillStyle = depth
       ctx.fillRect(0, 0, width, height)
 
-      // Thin accent-tinted rim edges using the active Omarchy accent color.
-      var edge = Math.max(1, Math.min(2, Style.space(1.5)))
-      ctx.save()
-      ctx.lineCap = "round"
-      var defs = [
-        [0.00, 0.12, tint, 0.24],
-        [0.02, 0.42, tint, 0.16],
-        [0.10, 0.72, rim, 0.12],
-        [0.14, 0.94, tint, 0.18]
-      ]
-      for (var i = 0; i < defs.length; i++) {
-        ctx.beginPath()
-        ctx.strokeStyle = rgba(defs[i][2], (isLight ? 0.55 : 0.20) * defs[i][3] / 0.24)
-        ctx.lineWidth = edge
-        ctx.moveTo(width * defs[i][1], height * defs[i][0] + 1.5)
-        ctx.bezierCurveTo(width * 0.58, height * 0.01, width * 0.82, height * 0.03, width * (0.99 - defs[i][0]), height * (0.10 + defs[i][1] * 0.5))
-        ctx.stroke()
-      }
-      ctx.restore()
-
-      // Bright top rim highlight.
+      // Bright top rim highlight, with a faint accent tint from the active theme.
       var rimGrad = ctx.createLinearGradient(0, 0, 0, Math.max(Style.space(20), height * 0.14))
       rimGrad.addColorStop(0, rgba(rim, isLight ? 0.65 : 0.26))
+      rimGrad.addColorStop(0.18, rgba(tint, isLight ? 0.12 : 0.05))
       rimGrad.addColorStop(1, rgba(rim, 0))
       ctx.fillStyle = rimGrad
       ctx.fillRect(0, 0, width, Math.max(Style.space(20), height * 0.14))

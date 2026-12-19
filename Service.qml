@@ -42,6 +42,7 @@ Item {
   readonly property string stateHelperPath: decodeURIComponent(String(Qt.resolvedUrl("bin/omafocus-state")).replace(/^file:\/\//, ""))
   readonly property string audioHelperPath: decodeURIComponent(String(Qt.resolvedUrl("bin/omafocus-audio")).replace(/^file:\/\//, ""))
   readonly property string hostsSourcePath: decodeURIComponent(String(Qt.resolvedUrl("bin/omafocus-hosts")).replace(/^file:\/\//, ""))
+  readonly property string journalHelperPath: decodeURIComponent(String(Qt.resolvedUrl("bin/omafocus-journal")).replace(/^file:\/\//, ""))
   readonly property string hostsInstalledPath: "/usr/local/bin/omafocus-hosts"
   readonly property string soundsDir: decodeURIComponent(String(Qt.resolvedUrl("sounds/")).replace(/^file:\/\//, "")).replace(/\/$/, "")
   readonly property string omarchyRoot: omarchyPath && omarchyPath.length > 0 ? omarchyPath : "/usr/share/omarchy"
@@ -142,6 +143,7 @@ Item {
   property alias audioSpectrum: audio.spectrum
   property alias runningApps: blocker.runningAppClasses
   property alias blockerHiddenCount: blocker.hiddenCount
+  readonly property var journal: journalStore
 
   Commons.Translations {
     id: strings
@@ -654,6 +656,10 @@ Item {
     if (open === true) root.syncDue()
   }
 
+  function flushJournal() {
+    if (journalStore) journalStore.flush()
+  }
+
   // ---- Notifications -------------------------------------------------------
 
   function sendNotification(title, body) {
@@ -745,6 +751,13 @@ Item {
     service: root
     helperPath: root.audioHelperPath
     soundsDir: root.soundsDir
+  }
+
+  JournalController {
+    id: journalStore
+    service: root
+    helperPath: root.journalHelperPath
+    model: Model.JOURNAL_MODEL
   }
 
   Component.onCompleted: {

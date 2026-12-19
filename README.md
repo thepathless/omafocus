@@ -3,17 +3,19 @@
 A Flow-inspired, local-first focus workspace for [Omarchy](https://omarchy.org/):
 a floating or full-screen focus room with a Total Timer, Pomodoro, exact study
 stats, nested tasks, daily habits, an offline ambient music mixer (plus optional
-YouTube live/video links), app/site blocking, appearance controls, and a hard
-commitment mode.
+YouTube live/video links), a private Journal with dictation and OpenCode
+insights, app/site blocking, appearance controls, and a hard commitment mode.
 
 ![OmaFocus Room](preview.png)
 
-The core works entirely on your machine: no accounts, no telemetry, no bundled
-network client, and no extra packages beyond what Omarchy already ships
-(`python3`, `mpv`, Quickshell/Hyprland). The only network activity is what you
-explicitly add: custom YouTube links are played through `mpv`'s `yt-dlp`
-integration (the `yt-dlp` package is already installed here; local loops and
-every timer/blocking feature keep working without it).
+The focus workspace works entirely on your machine: no accounts, no telemetry,
+no bundled network client, and no extra packages beyond what Omarchy already
+ships (`python3`, `mpv`, Quickshell/Hyprland). Network activity is only what
+you configure: custom YouTube links are played through `mpv`'s `yt-dlp`
+integration, and the Journal runs your installed OpenCode CLI for background
+analysis of saved entries (the configured model receives the entry and derived
+profile). Local loops, timers, tasks, habits, blocking and Journal editing keep
+working without either.
 
 ## What is in it
 
@@ -35,9 +37,11 @@ every timer/blocking feature keep working without it).
   full duration, idle, cleared cycle dots, with a visible "Pomodoro reset to
   25:00" notice. It never touches study stats, and Reset is hidden and not
   advertised in Total Timer.
-- **Minimal top navigation** - Timer, Stats, Ambient, Tasks, Habits and Settings,
-  with a persistent shortcut footer that updates for the active page. Every
-  page is reachable with `Ctrl+1`–`Ctrl+6`.
+- **Minimal top navigation** - Timer, Stats, Ambient, Tasks, Habits, Settings
+  and Journal, with a persistent shortcut footer that updates for the active
+  page. Every page is reachable with `Ctrl+1`–`Ctrl+7` (`Ctrl+7` opens
+  Journal). The nav sits between the wordmark and right-side controls so it
+  never overlaps on narrower screens.
 - **Stats with mini-month heatmaps** - day cards, full-width week bars, a large
   month heatmap with summary/top days, and a 12-month year grid where every
   month tile contains a mini calendar heatmap. Click a month tile or select it
@@ -78,14 +82,37 @@ every timer/blocking feature keep working without it).
 - **Liquid Glass theme** - an optional in-plugin glass material (not a macOS
   restyle): genuinely transparent low-alpha glass surfaces that show the live
   desktop (wallpaper and windows) beneath, blurred by Hyprland's layer blur for
-  OmaFocus's own surfaces, with transparent specular sheen, subtle theme-tinted
-  rim highlights and Liberation Sans typography (the installed sans fallback;
-  icon glyphs keep the Nerd Font). Accent, warning, urgent, selection and
-  control colors all stay on the active Omarchy theme; corners, radii and
-  layout geometry are unchanged from the default appearance. It follows the
-  active light/dark background, works in every view and the commitment
-  console, and respects reduced motion. No new packages, fonts, or network
-  access.
+  OmaFocus's own surfaces, with a transparent specular sheen, a subtle top rim
+  highlight tinted from the active Omarchy accent, soft depth and Liberation
+  Sans typography (the installed sans fallback; icon glyphs keep the Nerd Font).
+  Decorative top-right rim strokes are gone. While commitment mode is active
+  the workspace overlay unmaps, so its timer can never ghost through the
+  transparent shield; the shield's depth shade stays subtle. Accent, warning,
+  urgent, selection and control colors all stay on the active Omarchy theme;
+  corners, radii and layout geometry are unchanged from the default appearance.
+  It follows the active light/dark background, works in every view and the
+  commitment console, and respects reduced motion. No new packages or fonts.
+- **Private Journal with dictation and OpenCode insights** - the seventh page
+  (`Ctrl+7`): a calm single-day editor with a searchable left timeline, a mood
+  selector, editable tags, autosave and an OpenCode insights panel. Entries are
+  plain Markdown files at `~/Documents/Journal/YYYY/YYYY-MM-DD.md` (private
+  `0700` directories, `0600` files), one file per day with date/mood/tags
+  frontmatter and your text. `Dictate` (or `Ctrl+D`), plus the in-app `F10`
+  start / `F11` stop keys and your existing global Omarchy dictation binds,
+  drive the configured Omarchy dictation backend (`omarchy-dictation`, Hex on
+  this machine) without hardcoding Hex; the transcript lands in the focused
+  editor and autosaves. After a saved non-empty entry, a bounded background
+  process runs `opencode run --agent plan --model
+  opencode/deepseek-v4.1-flash-free --format json --archived` with a 90 s
+  timeout and validated JSON output. It extracts NEET PG / GT scores, weak
+  subjects, study hours, questions done, to-dos, mood, personal life,
+  relationships, summary and reusable tags; derived analysis is kept under
+  `~/Documents/Journal/.omafocus/analysis/` and a cumulative profile
+  synthesizes tags, weak subjects, totals, scores, notes and recent personal
+  context over time. OpenCode offline/missing never blocks saving: the editor
+  shows the error and keeps an **Analyze now / Retry** action. The model id can
+  be overridden with `OMAFOCUS_OPENCODE_MODEL` or helper `--model`; the binary
+  with `OMAFOCUS_OPENCODE_BIN` (default `/usr/bin/opencode`).
 - **Editable tasks and habits** - tasks and habits can be renamed inline with
   Edit / Save / Cancel (Enter saves, Esc cancels) as well as added, completed
   and deleted. Tasks stay nested; `S` on a selected task starts a new subtask
@@ -213,13 +240,14 @@ Every page shows its current shortcut hints along the bottom edge.
 | `R` | Reset Pomodoro to focus/idle, full duration and cleared cycle dots (Pomodoro only; never discards study time) |
 | `C` | Arm or toggle commitment before starting / while running |
 | `F` | Toggle the large card / full-screen layout |
-| `Ctrl+1`–`Ctrl+6` | Jump to Timer, Stats, Ambient, Tasks, Habits or Settings from any page |
+| `Ctrl+1`–`Ctrl+7` | Jump to Timer, Stats, Ambient, Tasks, Habits, Settings or Journal from any page (`Ctrl+7` is Journal) |
 | `Esc` or `Hide` | Hide the card; the timer keeps running (armed-but-not-started commitment disarms) |
 | Ambient cards | Arrows select (row-aware), `Shift+↑/↓` or `+/-` volume ±5, `Enter` toggle, `Del` remove, `A` add YouTube link, `M` Sound on/off, `S` Stop all audio, `R` restore removed; click card toggles, drag bar sets volume |
 | Stats | `1`–`4` or `←/→` tabs, `↑/↓` month, Year: arrows select month, `Enter` opens it |
 | Tasks | `↑/↓` select, `Enter` done, `E` edit, `N` new, `S` subtask, `Del` remove; inline `Enter` saves / `Esc` cancels |
 | Habits | `↑/↓` select, `Enter` toggle today, `E` edit, `N` new, `Del` remove |
 | Settings | `↑/↓` scroll, `Tab`/`Shift+Tab` move between controls (auto-scrolls into view), `Enter`/`Space` toggle, arrows/PageUp/PageDown/Home/End adjust sliders and spinners; focus fields and type normally |
+| Journal | Type directly (editor focuses on open) · `Ctrl+D` toggle dictation · `F10` start / `F11` stop dictation · `Alt+M` cycle mood · `Alt+G` add tag · `Alt+F` search · `Alt+←/→` previous/next day · `Alt+T` today · `Alt+R` analyze/save now · `Ctrl+S` flush; `Esc` hides (autosaved) |
 | Commitment console | `Tab` switch Tasks/Ambient · `↑/↓` select · `Enter` tick task / toggle sound · `T` set current task · `N` add task · `E` edit task · `M` mute/unmute sound · `+/-` or `Shift+↑/↓` selected sound volume · `Space` pause/save or pause/resume timer · hold `Esc` 10 s to end commitment; mouse clicks on checkboxes/rows/sound chips/buttons work too |
 | Break screen `Esc` / `Space` | Dismiss the break screen / start or pause break |
 
@@ -281,8 +309,20 @@ other bytes and refuses a damaged marker block.
   (pending updates retry until the socket is ready). Its stdin is tied to the
   service so a shell crash stops audio (stale processes from a killed helper
   are reaped on next start).
+- **Journal:** `~/Documents/Journal/` is user-owned Markdown: one file per day
+  at `YYYY/YYYY-MM-DD.md` plus derived `.omafocus/analysis/` JSON (private
+  `0700`/`0600`, bounded, atomic writes via `bin/omafocus-journal`). Editing is
+  local. After a saved non-empty entry the helper sends the entry text,
+  manual mood/tags and the small derived profile to your locally configured
+  `/usr/bin/opencode` (`--agent plan`, free
+  `opencode/deepseek-v4.1-flash-free`); OpenCode then uses whatever provider
+  and network you configured in OpenCode. Nothing is sent until you save a
+  non-empty entry, and no raw journal files are sent beyond the current entry
+  plus the derived profile excerpts. Remove the plugin does not delete
+  `~/Documents/Journal`; delete that folder yourself if you want it gone.
 - No learning, no telemetry, no credentials, no cloud sync, and no plugin
-  network calls. Added YouTube links are played online by `mpv`/`yt-dlp`.
+  network calls of its own. Added YouTube links are played online by
+  `mpv`/`yt-dlp`; Journal analysis is delegated to the installed OpenCode CLI.
 
 ## Update / remove
 
@@ -303,15 +343,17 @@ rmdir ~/.local/state/omafocus 2>/dev/null || true
 rm -f ~/.config/omarchy/omafocus.json   # optional old v0.1 file
 ```
 
-State survives plugin removal unless you delete the files above. The installed
-root helper also survives removal unless you run the `sudo rm` line. No daemon
-or systemd unit is installed.
+State survives plugin removal unless you delete the files above. Your
+`~/Documents/Journal` Markdown and derived analysis also survive plugin removal;
+delete that folder yourself if desired. The installed root helper also survives
+removal unless you run the `sudo rm` line. No daemon or systemd unit is
+installed.
 
 ## Development
 
 ```bash
 node --test tests/model.test.mjs tests/qa.test.mjs
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/test_state_helper.py tests/test_audio_helper.py tests/test_hosts_helper.py
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/test_state_helper.py tests/test_audio_helper.py tests/test_hosts_helper.py tests/test_journal_helper.py
 omarchy plugin validate .
 omarchy agent look plugin . --out /tmp/omafocus-bar.png
 ```

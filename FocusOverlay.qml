@@ -26,7 +26,9 @@ Item {
     : (view === "tasks" ? "views/TasksView.qml"
     : (view === "habits" ? "views/HabitsView.qml"
     : (view === "sounds" ? "views/SoundsView.qml"
-    : (view === "settings" ? "views/SettingsView.qml" : "views/RoomView.qml"))))
+    : (view === "settings" ? "views/SettingsView.qml"
+    : (view === "journal" ? "views/JournalView.qml" : "views/RoomView.qml")))))
+  readonly property var viewItem: viewLoader.item
   readonly property var todayStats: Model.todayTotals(state, service ? service.nowMs : Date.now())
   readonly property string todayText: strings.t("overlay.today").arg(Model.formatDuration(service ? service.todayFocusSec : Model.liveTodaySeconds(state, Date.now())))
   readonly property bool glass: service ? service.liquidGlass === true : false
@@ -52,7 +54,7 @@ Item {
     if (service.saveError && service.saveError.length > 0) return service.saveError
     return ""
   }
-  readonly property var navItems: ["timer", "stats", "sounds", "tasks", "habits", "settings"]
+  readonly property var navItems: ["timer", "stats", "sounds", "tasks", "habits", "settings", "journal"]
 
   function open(payloadJson) {
     root.opened = true
@@ -72,12 +74,14 @@ Item {
 
   function close() {
     root.disarmIdleCommitment()
+    if (root.service && root.service.flushJournal) root.service.flushJournal()
     root.opened = false
     if (root.service && root.service.setViewForOverlay) root.service.setViewForOverlay(false, root.view)
   }
 
   function dismiss() {
     root.disarmIdleCommitment()
+    if (root.service && root.service.flushJournal) root.service.flushJournal()
     var id = root.manifest && root.manifest.id ? root.manifest.id : "thepathless.omafocus"
     if (root.shell && typeof root.shell.hide === "function") root.shell.hide(id)
     else root.close()
@@ -95,7 +99,7 @@ Item {
 
   OverlayWindow {
     id: window
-    shown: root.opened
+    shown: root.opened && !(root.service && root.service.committed)
     WlrLayershell.namespace: "thepathless-omafocus"
 
     Rectangle {
@@ -132,7 +136,7 @@ Item {
         if (!root.service) return
         if ((event.modifiers & Qt.ControlModifier) !== 0) {
           var pageIndex = -1
-          if (event.key >= Qt.Key_1 && event.key <= Qt.Key_6) pageIndex = event.key - Qt.Key_1
+          if (event.key >= Qt.Key_1 && event.key <= Qt.Key_7) pageIndex = event.key - Qt.Key_1
           if (pageIndex >= 0 && pageIndex < root.navItems.length) {
             root.selectView(root.navItems[pageIndex])
             event.accepted = true
@@ -212,7 +216,7 @@ Item {
           if (!root.service) return
           if ((event.modifiers & Qt.ControlModifier) !== 0) {
             var pageIndex = -1
-            if (event.key >= Qt.Key_1 && event.key <= Qt.Key_6) pageIndex = event.key - Qt.Key_1
+            if (event.key >= Qt.Key_1 && event.key <= Qt.Key_7) pageIndex = event.key - Qt.Key_1
             if (pageIndex >= 0 && pageIndex < root.navItems.length) {
               root.selectView(root.navItems[pageIndex])
               event.accepted = true
@@ -273,43 +277,52 @@ Item {
           }
         }
 
-        Row {
-          id: navRow
-          anchors.horizontalCenter: parent.horizontalCenter
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(2)
+        Item {
+          id: navArea
+          anchors.left: brand.right
+          anchors.right: rightControls.left
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.leftMargin: Style.space(10)
+          anchors.rightMargin: Style.space(10)
 
-          Repeater {
-            model: root.navItems
-            delegate: Item {
-              required property string modelData
-              readonly property bool active: root.view === modelData
-              width: navLabel.implicitWidth + Style.space(18)
-              height: Style.space(32)
+          Row {
+            id: navRow
+            anchors.centerIn: parent
+            spacing: Style.space(2)
 
-              Text {
-                id: navLabel
-                anchors.centerIn: parent
-                textFormat: Text.PlainText
-                text: root.strings.t("nav." + modelData)
-                color: active ? root.accentColor : root.dimForeground
-                font.family: root.uiFont
-                font.pixelSize: Style.font.bodySmall
-                font.bold: active
-              }
-              Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                width: navLabel.implicitWidth
-                height: Math.max(1, Style.space(2))
-                radius: height / 2
-                color: root.accentColor
-                visible: active
-              }
-              MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.LeftButton
-                onClicked: root.selectView(modelData)
+            Repeater {
+              model: root.navItems
+              delegate: Item {
+                required property string modelData
+                readonly property bool active: root.view === modelData
+                width: navLabel.implicitWidth + Style.space(18)
+                height: Style.space(32)
+
+                Text {
+                  id: navLabel
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: root.strings.t("nav." + modelData)
+                  color: active ? root.accentColor : root.dimForeground
+                  font.family: root.uiFont
+                  font.pixelSize: Style.font.bodySmall
+                  font.bold: active
+                }
+                Rectangle {
+                  anchors.horizontalCenter: parent.horizontalCenter
+                  anchors.bottom: parent.bottom
+                  width: navLabel.implicitWidth
+                  height: Math.max(1, Style.space(2))
+                  radius: height / 2
+                  color: root.accentColor
+                  visible: active
+                }
+                MouseArea {
+                  anchors.fill: parent
+                  acceptedButtons: Qt.LeftButton
+                  onClicked: root.selectView(modelData)
+                }
               }
             }
           }
@@ -394,6 +407,26 @@ Item {
         target: root
         function onServiceChanged() {
           if (viewLoader.item && "service" in viewLoader.item) viewLoader.item.service = root.service
+        }
+      }
+
+      Connections {
+        target: root.service
+        function onCommittedChanged() {
+          if (root.service && !root.service.committed && root.opened) {
+            Qt.callLater(function() { if (keyCatcher) keyCatcher.forceActiveFocus() })
+          }
+        }
+      }
+
+      Connections {
+        target: window
+        function onContentRevealedChanged() {
+          if (!window.contentRevealed || !root.opened) return
+          Qt.callLater(function() {
+            if (viewLoader.item && typeof viewLoader.item.focusEditor === "function") viewLoader.item.focusEditor()
+            else if (keyCatcher) keyCatcher.forceActiveFocus()
+          })
         }
       }
 

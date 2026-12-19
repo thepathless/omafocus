@@ -58,7 +58,7 @@ test('overlay exposes the shell open/close contract and routes views', () => {
     'Item {', 'property bool opened: false', 'function open(payloadJson)', 'function close()',
     'OverlayWindow {', 'shown: root.opened', 'WlrLayershell.namespace',
     'views/RoomView.qml', 'views/StatsView.qml', 'views/TasksView.qml',
-    'views/HabitsView.qml', 'views/SoundsView.qml', 'views/SettingsView.qml',
+    'views/HabitsView.qml', 'views/SoundsView.qml', 'views/SettingsView.qml', 'views/JournalView.qml',
     'Key_Escape', 'Key_Space', 'Text.PlainText', 'ControlModifier', 'shortcutsBar', 'handleKey'
   ]) {
     assert.ok(src.includes(token), `FocusOverlay.qml missing ${token}`)
@@ -104,7 +104,7 @@ test('all Text elements use PlainText', () => {
   let totalTexts = 0
   for (const [name, source] of Object.entries(qmlByName)) {
     const clean = stripComments(source)
-    const texts = countMatches(clean, /^\s*Text\s*\{/gm)
+    const texts = countMatches(clean, /(?:^|[^\w])Text\s*\{/gm)
     const plain = countMatches(clean, /textFormat:\s*Text\.PlainText/g)
     assert.equal(plain, texts, `${name} has ${texts} Text elements but ${plain} PlainText formats`)
     assert.doesNotMatch(clean, /Text\.AutoText|Text\.RichText|Text\.StyledText/)
@@ -141,12 +141,20 @@ test('every literal translation key exists in the English catalog', () => {
 })
 
 test('minimal navigation catalog covers every page and new ambient sounds', () => {
-  const pages = ['timer', 'stats', 'sounds', 'tasks', 'habits', 'settings']
+  const pages = ['timer', 'stats', 'sounds', 'tasks', 'habits', 'settings', 'journal']
   for (const id of pages) {
     assert.equal(typeof catalog[`nav.${id}`], 'string', `nav.${id} missing`)
   }
   const overlay = qmlByName['FocusOverlay.qml']
   for (const id of pages) assert.ok(overlay.includes(`"${id}"`), `FocusOverlay nav missing ${id}`)
+  assert.ok(overlay.includes('["timer", "stats", "sounds", "tasks", "habits", "settings", "journal"]'), 'Journal must be the seventh Ctrl+7 page')
+  assert.ok(overlay.includes('Qt.Key_7'), 'Ctrl+7 must route to Journal')
+  for (const token of ['id: navArea', 'anchors.left: brand.right', 'anchors.right: rightControls.left']) assert.ok(overlay.includes(token), 'top nav must sit between brand and right controls: ' + token)
+  assert.ok(catalog['journal.countOne'].length > 0 && catalog['journal.insightsReady'] === 'Ready')
+  const timerCatalog = catalog['shortcuts.timer']
+  assert.ok(timerCatalog.includes('Ctrl+1–7'), 'shortcut footer must advertise Ctrl+1-7')
+  assert.equal(typeof catalog['shortcuts.journal'], 'string')
+  assert.ok(catalog['shortcuts.journal'].includes('Ctrl+7'))
   assert.equal(catalog['mode.study'], 'Total Timer')
   assert.equal(catalog['nav.pomodoro'], undefined)
   assert.equal(catalog['nav.room'], undefined)
@@ -251,7 +259,7 @@ test('all views and controllers compile in the Omarchy shell harness', () => {
 })
 
 test('helpers exist, are executable source, and have clean boundaries', () => {
-  for (const rel of ['bin/omafocus-state', 'bin/omafocus-audio', 'bin/omafocus-hosts']) {
+  for (const rel of ['bin/omafocus-state', 'bin/omafocus-audio', 'bin/omafocus-hosts', 'bin/omafocus-journal']) {
     const full = path.join(ROOT, rel)
     assert.ok(fs.existsSync(full), `${rel} missing`)
     assert.ok(fs.statSync(full).mode & 0o111, `${rel} is not executable`)
@@ -271,6 +279,45 @@ test('helpers exist, are executable source, and have clean boundaries', () => {
   assert.ok(hosts.includes('# <<< thepathless.omafocus <<<'))
   assert.ok(hosts.includes('EUID'))
   assert.ok(!hosts.includes('curl') && !hosts.includes('wget'))
+  const journalHelper = readRepoFile('bin/omafocus-journal')
+  assert.ok(journalHelper.includes('#!/usr/bin/python3 -I'))
+  assert.ok(journalHelper.includes('Documents') && journalHelper.includes('Journal'))
+  assert.ok(journalHelper.includes('opencode/deepseek-v4.1-flash-free'))
+  assert.ok(journalHelper.includes('start_new_session=True'))
+  assert.ok(!journalHelper.includes('shell=True'))
+  assert.ok(!journalHelper.includes('urllib') && !journalHelper.includes('socket'))
+  for (const token of ['def cmd_list', 'def cmd_read', 'def cmd_write', 'def cmd_analyze', 'def compute_profile', 'def run_opencode', 'MAX_ENTRY_BYTES', 'MAX_ANALYSIS_BYTES']) {
+    assert.ok(journalHelper.includes(token), `journal helper missing ${token}`)
+  }
+})
+
+test('Journal view, controller and service wiring stay private, local and complete', () => {
+  const view = qmlByName['views/JournalView.qml']
+  for (const token of ['TextEdit {', 'TextEdit.PlainText', 'WheelScroll', 'handleShortcutKey', 'Key_F10', 'Key_F11', 'Key_D', 'Key_M', 'Key_R', 'Key_G', 'journal.dictationState', 'startDictation', 'stopDictation', 'analyzeNow', 'searchTimer', 'editor.text', 'onTextChanged:']) {
+    assert.ok(view.includes(token), `JournalView missing ${token}`)
+  }
+  assert.ok(view.includes('journal.currentAnalysis'), 'Journal view must render OpenCode extraction')
+  assert.ok(view.includes('journal.profile'), 'Journal view must render accumulated profile')
+  assert.ok(view.includes('journal.draftBody'), 'Journal view must load the saved Markdown body')
+  const controller = qmlByName['controllers/JournalController.qml']
+  for (const token of ['omafocus-journal', '"analyze"', '"--model"', '"list"', '"read"', '"write"', 'requestAnalysis', 'ensureLoaded', 'function flush()', 'saveTimer', 'requestRead', 'startWrite', 'draftDirty', 'analysisRunning']) {
+    assert.ok(controller.includes(token), `JournalController missing ${token}`)
+  }
+  assert.ok(controller.includes('/bin/omarchy-dictation'), 'dictation must use the configured Omarchy dictation backend')
+  assert.ok(controller.includes('model: Model.JOURNAL_MODEL'), 'JournalController must use the free OpenCode model default')
+  assert.ok(!controller.includes('hex dictation'), 'Journal must stay on the default Omarchy backend, not hardcode Hex commands')
+  const service = qmlByName['Service.qml']
+  for (const token of ['journalHelperPath', 'omafocus-journal', 'JournalController', 'journalStore', 'flushJournal', 'Model.JOURNAL_MODEL', 'readonly property var journal: journalStore']) {
+    assert.ok(service.includes(token), `Service missing Journal wiring ${token}`)
+  }
+  const overlay = qmlByName['FocusOverlay.qml']
+  assert.ok(overlay.includes('shown: root.opened && !(root.service && root.service.committed)'), 'overlay must hide behind commitment so its timer cannot ghost through Liquid Glass')
+  assert.ok(overlay.includes('flushJournal()'), 'hiding/closing must flush a pending journal draft')
+  const sheen = qmlByName['components/GlassSheen.qml']
+  assert.ok(!sheen.includes('bezierCurveTo'), 'GlassSheen must not draw scribble rim strokes')
+  assert.ok(!sheen.includes('stroke('), 'GlassSheen must stay free of scribble strokes')
+  assert.ok(sheen.includes('Soft inner depth'), 'GlassSheen keeps a subtle depth shade')
+  assert.ok(sheen.includes('isLight ? 0.04 : 0.07'), 'commitment overlay depth shade must stay subtle')
 })
 
 test('hygiene: no symlinks, no binaries over budget, no pycache, no network', () => {
@@ -373,7 +420,7 @@ test('Settings and views keep keyboard, validation and focus fixes', () => {
 })
 
 test('helper suites pass and plugin validates', () => {
-  for (const suite of ['tests/test_state_helper.py', 'tests/test_audio_helper.py', 'tests/test_hosts_helper.py']) {
+  for (const suite of ['tests/test_state_helper.py', 'tests/test_audio_helper.py', 'tests/test_hosts_helper.py', 'tests/test_journal_helper.py']) {
     const run = spawnSync('python3', ['-m', 'unittest', suite], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })
     assert.equal(run.status, 0, `${suite} failed:\n${run.stdout}\n${run.stderr}`)
     assert.match(run.stderr, /OK/)

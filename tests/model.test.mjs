@@ -49,6 +49,18 @@ test('Total Timer counts up from zero; finish credits elapsed and resets', () =>
   assert.equal(s.sessions[0].focusSec, 70)
 })
 
+test('journal is a persisted workspace view and exposes the free OpenCode model constant', () => {
+  let s = Model.defaultState(T0)
+  assert.equal(Model.JOURNAL_MODEL, 'opencode/deepseek-v4.1-flash-free')
+  assert.equal(Model.MAX_JOURNAL_CHARS, 200000)
+  assert.equal(Model.MAX_JOURNAL_TAGS, 20)
+  s = Model.setView(s, 'journal', T0)
+  assert.equal(s.ui.view, 'journal')
+  assert.equal(Model.normalizeState(s, T0).ui.view, 'journal')
+  s = Model.setView(s, 'not-a-view', T0)
+  assert.equal(s.ui.view, 'journal')
+})
+
 test('workspace uses one timer page; mode is selected inside it', () => {
   let s = Model.defaultState(T0)
   assert.equal(s.ui.view, 'timer')
