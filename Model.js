@@ -263,6 +263,8 @@ function defaultSettings() {
     notify: true,
     soundEnabled: true,
     autoStartAudio: false,
+    cueSounds: true,
+    cueVolume: 50,
     masterVolume: 60,
     sounds: {},
     customStreams: [],
@@ -512,6 +514,8 @@ function normalizeSettings(raw) {
   out.notify = r.notify !== false
   out.soundEnabled = r.soundEnabled !== false
   out.autoStartAudio = r.autoStartAudio === true
+  out.cueSounds = r.cueSounds !== false
+  out.cueVolume = safeInt(r.cueVolume, 50, 0, 100)
   out.masterVolume = safeInt(r.masterVolume, 60, 0, 100)
   out.sounds = {}
   if (r.sounds && typeof r.sounds === "object" && !Array.isArray(r.sounds)) {
@@ -1773,6 +1777,16 @@ function setSoundEnabled(state, value, now) {
 function setAutoStartAudio(state, value, now) {
   var next = normalizeState(state, now)
   next.settings.autoStartAudio = value === true
+  return next
+}
+function setCueSounds(state, value, now) {
+  var next = normalizeState(state, now)
+  next.settings.cueSounds = value === true
+  return next
+}
+function setCueVolume(state, value, now) {
+  var next = normalizeState(state, now)
+  next.settings.cueVolume = safeInt(value, 50, 0, 100)
   return next
 }
 function setMasterVolume(state, value, now) {

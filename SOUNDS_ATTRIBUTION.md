@@ -37,3 +37,26 @@ end-to-start crossfade. No network access is used at runtime.
   [graphoflife/meditation-sounds's `CREDITS.md`](https://github.com/graphoflife/meditation-sounds/blob/main/CREDITS.md).
 - All bundled recordings are CC0/Public Domain except `thunderstorm.ogg`, which is CC BY (Digifish music, edit Porrumentzio) and is attributed above; no CC BY-SA files are used.
 - New loops: 28-second excerpts with 2-second crossfades for lofi tracks; thunderstorm is a 23.5-second excerpt of the 25.7-second Blanket storm loop with crossfade; all normalized to -21 LUFS integrated with peak limiting.
+
+## Interface cue sounds
+
+Four short cues under `sounds/cues/` are bundled for timer/task/break events.
+They are mono 44.1 kHz OGG Vorbis re-encoded locally with ffmpeg and gain-adjusted
+to about -20 LUFS integrated (peak-limited), derived from
+[`akx/Notifications`](https://github.com/akx/Notifications), whose README offers a
+dual license of CC Attribution 3.0 or CC0 Public Domain (used here under **CC0**;
+credit is not required and is given with thanks).
+
+| File | Event | Original (`OGG/`) | Author | License | Source |
+|---|---|---|---|---|---|
+| `sounds/cues/focus-start.ogg` | Total Timer starts | `Glass.ogg` | akx | CC0 (dual CC-BY 3.0 / CC0) | https://github.com/akx/Notifications/blob/master/OGG/Glass.ogg |
+| `sounds/cues/pomodoro-start.ogg` | Pomodoro focus starts | `Chord.ogg` | akx | CC0 (dual CC-BY 3.0 / CC0) | https://github.com/akx/Notifications/blob/master/OGG/Chord.ogg |
+| `sounds/cues/task-done.ogg` | Task ticked done | `Polite.ogg` | akx | CC0 (dual CC-BY 3.0 / CC0) | https://github.com/akx/Notifications/blob/master/OGG/Polite.ogg |
+| `sounds/cues/break-start.ogg` | Pomodoro break begins | `Calm.ogg` | akx | CC0 (dual CC-BY 3.0 / CC0) | https://github.com/akx/Notifications/blob/master/OGG/Calm.ogg |
+
+`ethan-k/pomodoro-cli` was also checked: it bundles the same `Glass`, `Polite`
+and `Calm` tones for session start/break cues and credits `akx/Notifications`
+under CC0. `Calinou/kenney-ui-audio` (Kenney UI Audio, CC0) is a clean
+alternative source for clickier UI confirmation tones. No new packages are
+required: cues play through the existing `/usr/bin/pw-play` used by the
+completion chime; no network access is used at runtime.

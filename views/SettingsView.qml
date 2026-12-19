@@ -59,6 +59,8 @@ Item {
   function setBreakOverlay(v) { if (view.service) view.service.setBreakOverlay(v) }
   function setNotify(v) { if (view.service) view.service.setNotify(v) }
   function setAutoStartAudio(v) { if (view.service) view.service.setAutoStartAudio(v) }
+  function setCueSounds(v) { if (view.service) view.service.setCueSounds(v) }
+  function setCueVolume(v) { if (view.service) view.service.setCueVolume(v) }
   function setDailyGoal(sec) { if (view.service) view.service.setDailyGoal(sec) }
   function setGoalHours(v) {
     if (!view.service) return
@@ -630,6 +632,54 @@ Item {
             accent: view.accentColor
             onClicked: if (view.service) view.service.stopAllAudio()
           }
+        }
+      }
+
+      // Interface cue sounds
+      Column {
+        width: parent.width
+        spacing: Style.space(8)
+        Text {
+          textFormat: Text.PlainText
+          text: view.strings.t("settings.cues")
+          color: view.dimForeground
+          font.family: view.uiFont
+          font.pixelSize: Style.font.bodySmall
+          font.letterSpacing: 1
+        }
+        Row {
+          spacing: Style.space(8)
+          Button {
+            fontFamily: view.uiFont
+            focusable: true
+            bordered: true
+            selected: view.settings.cueSounds !== false
+            text: view.strings.t("settings.cueSounds")
+            fontSize: Style.font.bodySmall
+            foreground: view.settings.cueSounds !== false ? view.accentColor : view.foreground
+            accent: view.accentColor
+            onClicked: view.setCueSounds(view.settings.cueSounds === false)
+          }
+        }
+        ValueSlider {
+          width: Math.min(parent.width, Style.space(480))
+          label: view.strings.t("settings.cueVolume")
+          value: view.settings.cueVolume !== undefined ? Number(view.settings.cueVolume) : 50
+          foreground: view.foreground
+          fontFamily: view.uiFont
+          accentColor: view.accentColor
+          from: 0
+          to: 100
+          onMoved: function(v) { view.setCueVolume(v) }
+        }
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: view.strings.t("settings.cuesHint")
+          color: view.dimForeground
+          font.family: view.uiFont
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
         }
       }
 

@@ -422,6 +422,24 @@ test('habits: add, toggle, streak, week grid, rename, delete', () => {
 
 test('settings sanitize volumes, apps, domains, sounds and ui', () => {
   let s = Model.defaultState(T0)
+  assert.equal(s.settings.cueSounds, true)
+  assert.equal(s.settings.cueVolume, 50)
+  s = Model.setCueSounds(s, false, T0)
+  assert.equal(s.settings.cueSounds, false)
+  s = Model.setCueSounds(s, true, T0)
+  assert.equal(s.settings.cueSounds, true)
+  s = Model.setCueVolume(s, 250, T0)
+  assert.equal(s.settings.cueVolume, 100)
+  s = Model.setCueVolume(s, -5, T0)
+  assert.equal(s.settings.cueVolume, 0)
+  s = Model.setCueVolume(s, 42, T0)
+  assert.equal(s.settings.cueVolume, 42)
+  const defaultCues = Model.normalizeState({ settings: { cueVolume: 'loud' } }, T0).settings
+  assert.equal(defaultCues.cueSounds, true)
+  assert.equal(defaultCues.cueVolume, 50)
+  const clampedCues = Model.normalizeState({ settings: { cueSounds: false, cueVolume: 999 } }, T0).settings
+  assert.equal(clampedCues.cueSounds, false)
+  assert.equal(clampedCues.cueVolume, 100)
   s = Model.setMasterVolume(s, 250, T0)
   assert.equal(s.settings.masterVolume, 100)
   s = Model.setSoundVolume(s, 'rain', 40, T0)

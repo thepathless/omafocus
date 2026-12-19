@@ -427,8 +427,12 @@ test('audit regressions: private journal queue/search, contrast, scroll, focus a
   assert.ok(!sounds.includes('view.allDefs.length === 0 && event.key !== Qt.Key_A'), 'SoundsView must allow R restore when all cards are hidden')
   for (const token of ['masterSliderMouse', 'activeFocusOnTab: true', 'Keys.onPressed']) assert.ok(sounds.includes(token), `SoundsView missing ${token}`)
   const settings = qmlByName['views/SettingsView.qml']
-  for (const token of ['appError', 'settings.appInvalid', 'settings.appDuplicate', 'settings.appLimit', 'Model.sanitizeApp', 'view.service.setAppearanceValue("customAccent", clean)']) {
+  for (const token of ['appError', 'settings.appInvalid', 'settings.appDuplicate', 'settings.appLimit', 'Model.sanitizeApp', 'view.service.setAppearanceValue("customAccent", clean)', 'setCueSounds', 'setCueVolume', 'settings.cues', 'settings.cueSounds', 'settings.cueVolume']) {
     assert.ok(settings.includes(token), `SettingsView missing ${token}`)
+  }
+  const serviceCues = qmlByName['Service.qml']
+  for (const token of ['cuesDir', 'cueFiles', 'function playCue', 'focus-start.ogg', 'pomodoro-start.ogg', 'task-done.ogg', 'break-start.ogg', 'playCue("timerStart")', 'playCue("pomodoroStart")', 'playCue("taskDone")', 'playCue("breakStart")', 'if (skipChime !== true) playChime()', 'function setCueSounds', 'function setCueVolume', 'property string soundPlayer']) {
+    assert.ok(serviceCues.includes(token), `Service missing cue token ${token}`)
   }
   assert.ok(settings.includes('appRemoveMouse.activeFocus') && settings.includes('domainRemoveMouse.activeFocus'), 'blocked chip remove controls must be focusable')
   const block = qmlByName['controllers/BlockController.qml']
@@ -446,6 +450,31 @@ test('audit regressions: private journal queue/search, contrast, scroll, focus a
   assert.equal(typeof catalog['settings.appInvalid'], 'string')
   assert.equal(typeof catalog['stats.day.sessionOne'], 'string')
   assert.ok(catalog['journal.insightsModel'].includes('%1'), 'OpenCode model label must show the resolved model')
+})
+
+test('interface cue sounds are bundled, attributed and normalized', () => {
+  const cues = ['focus-start.ogg', 'pomodoro-start.ogg', 'task-done.ogg', 'break-start.ogg']
+  let bytes = 0
+  for (const name of cues) {
+    const full = path.join(ROOT, 'sounds', 'cues', name)
+    assert.ok(fs.existsSync(full), `missing cue ${name}`)
+    const st = fs.statSync(full)
+    assert.ok(st.size > 1000 && st.size < 64 * 1024, `cue ${name} unexpected size ${st.size}`)
+    assert.ok(fs.readFileSync(full).slice(0, 4).toString('latin1') === 'OggS', `cue ${name} is not Ogg`)
+    bytes += st.size
+  }
+  assert.ok(bytes < 200 * 1024, `cues total ${bytes} bytes`)
+  const attrib = readRepoFile('SOUNDS_ATTRIBUTION.md')
+  for (const token of ['akx/Notifications', 'CC0', 'focus-start.ogg', 'pomodoro-start.ogg', 'task-done.ogg', 'break-start.ogg', 'Glass.ogg', 'Chord.ogg', 'Polite.ogg', 'Calm.ogg']) {
+    assert.ok(attrib.includes(token), `SOUNDS_ATTRIBUTION missing ${token}`)
+  }
+  for (const key of ['settings.cues', 'settings.cueSounds', 'settings.cueVolume', 'settings.cuesHint']) {
+    assert.equal(typeof catalog[key], 'string', `missing catalog key ${key}`)
+  }
+  const model = readRepoFile('Model.js')
+  for (const token of ['cueSounds: true', 'cueVolume: 50', 'function setCueSounds', 'function setCueVolume']) {
+    assert.ok(model.includes(token), `Model missing cue token ${token}`)
+  }
 })
 
 test('Settings and views keep keyboard, validation and focus fixes', () => {

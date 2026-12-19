@@ -46,7 +46,9 @@ Item {
   readonly property string journalHelperPath: decodeURIComponent(String(Qt.resolvedUrl("bin/omafocus-journal")).replace(/^file:\/\//, ""))
   readonly property string hostsInstalledPath: "/usr/local/bin/omafocus-hosts"
   readonly property string soundsDir: decodeURIComponent(String(Qt.resolvedUrl("sounds/")).replace(/^file:\/\//, "")).replace(/\/$/, "")
+  readonly property string cuesDir: decodeURIComponent(String(Qt.resolvedUrl("sounds/cues/")).replace(/^file:\/\//, "")).replace(/\/$/, "")
   readonly property string omarchyRoot: omarchyPath && omarchyPath.length > 0 ? omarchyPath : "/usr/share/omarchy"
+  property string soundPlayer: "/usr/bin/pw-play"
 
   readonly property var session: state.session
   readonly property bool running: state.session.status === "running"
@@ -436,9 +438,18 @@ Item {
     if (!Model.isDue(root.state, now)) return
     var result = Model.syncDue(root.state, now)
     if (result.event) {
+      var previousPhase = result.event.previousPhase
+      var mode = result.event.mode
+      var nextState = result.state
+      var skipChime = false
       root.breakDismissed = false
-      root.commit(result.state, true)
-      root.notifyComplete(result.event.previousPhase, result.event.mode)
+      root.commit(nextState, true)
+      if (mode === "pomodoro" && previousPhase === "focus") {
+        skipChime = root.playCue("breakStart")
+      } else if (mode === "pomodoro" && nextState.session.phase === "focus" && nextState.session.status === "running") {
+        skipChime = root.playCue("pomodoroStart")
+      }
+      root.notifyComplete(previousPhase, mode, skipChime)
     }
   }
 
@@ -463,18 +474,23 @@ Item {
   function toggle() {
     if (!root.ready) return
     var now = Date.now()
-    if (root.state.session.mode === "study") {
-      if (root.state.session.status === "idle") {
+    var before = root.state
+    if (before.session.mode === "study") {
+      if (before.session.status === "idle") {
         savedNoticeTimer.stop()
         root.savedNotice = ""
-        commit(Model.start(root.state, now), true)
+        commit(Model.start(before, now), true)
+        root.playCue("timerStart")
         return
       }
       root.finishStudy()
       return
     }
-    var next = Model.toggle(root.state, now)
+    var next = Model.toggle(before, now)
     commit(next, true)
+    if (before.session.status === "idle" && next.session.status === "running" && next.session.phase === "focus") {
+      root.playCue("pomodoroStart")
+    }
   }
 
   function reset() {
@@ -484,7 +500,15 @@ Item {
 
   function skip() {
     if (!root.ready || root.committed) return
-    commit(Model.skip(root.state, Date.now()), true)
+    var before = root.state
+    var next = Model.skip(before, Date.now())
+    commit(next, true)
+    if (before.session.mode === "pomodoro" && before.session.phase === "focus" && next.session.phase !== "focus") {
+      root.playCue("breakStart")
+    } else if (before.session.mode === "pomodoro" && before.session.phase !== "focus"
+               && next.session.phase === "focus" && next.session.status === "running") {
+      root.playCue("pomodoroStart")
+    }
   }
 
   function finishStudy() {
@@ -546,8 +570,12 @@ Item {
       ? Math.min(Model.elapsedSeconds(root.state.session, stamp),
         root.state.session.totalSec > 0 ? root.state.session.totalSec : Model.MAX_SESSION_SECONDS)
       : 0
-    var next = Model.finishCommitment(root.state, stamp)
+    var before = root.state
+    var next = Model.finishCommitment(before, stamp)
     commit(next, true)
+    if (before.session.mode === "pomodoro" && before.session.phase === "focus" && next.session.phase !== "focus") {
+      root.playCue("breakStart")
+    }
     if (beforeSec >= 1) {
       root.savedNotice = strings.t("timer.saved").arg(Model.formatDuration(beforeSec))
       savedNoticeTimer.restart()
@@ -571,6 +599,12 @@ Item {
   }
   function setAutoStartAudio(value) {
     commit(Model.setAutoStartAudio(root.state, value, Date.now()), true)
+  }
+  function setCueSounds(value) {
+    commit(Model.setCueSounds(root.state, value === true, Date.now()), true)
+  }
+  function setCueVolume(value) {
+    commit(Model.setCueVolume(root.state, value, Date.now()), false)
   }
   function setMasterVolume(value) {
     commit(Model.setMasterVolume(root.state, value, Date.now()), false)
@@ -690,7 +724,14 @@ Item {
     if (JSON.stringify(next) !== JSON.stringify(root.state)) commit(next, true)
   }
   function addSubtask(parentId, text) { root.addTask(parentId, text) }
-  function toggleTask(id) { if (ready) commit(Model.toggleTask(root.state, id, Date.now()), true) }
+  function toggleTask(id) {
+    if (!ready) return
+    var before = Model.findTask(root.state.tasks, id)
+    var next = Model.toggleTask(root.state, id, Date.now())
+    commit(next, true)
+    var after = Model.findTask(next.tasks, id)
+    if (before && after && !before.node.done && after.node.done) root.playCue("taskDone")
+  }
   function deleteTask(id) { if (ready) commit(Model.deleteTask(root.state, id, Date.now()), true) }
   function toggleCollapse(id) { if (ready) commit(Model.toggleCollapse(root.state, id, Date.now()), true) }
   function renameTask(id, text) {
@@ -730,12 +771,29 @@ Item {
     Quickshell.execDetached([bin, Model.plain(title, 120), Model.plain(body, 220)])
   }
 
-  function playChime() {
-    if (!root.ready || !root.state.settings.notify) return
-    Quickshell.execDetached(["/usr/bin/pw-play", "--volume=0.8", "/usr/share/sounds/freedesktop/stereo/complete.oga"])
+  readonly property var cueFiles: ({
+    timerStart: "focus-start.ogg",
+    pomodoroStart: "pomodoro-start.ogg",
+    taskDone: "task-done.ogg",
+    breakStart: "break-start.ogg"
+  })
+
+  function playCue(name) {
+    if (!root.ready || root.state.settings.cueSounds === false) return false
+    var volume = Math.max(0, Math.min(100, Number(root.state.settings.cueVolume) || 0))
+    if (!(volume > 0)) return false
+    var file = root.cueFiles[name]
+    if (!file) return false
+    Quickshell.execDetached([root.soundPlayer, "--volume=" + (volume / 100).toFixed(2), root.cuesDir + "/" + file])
+    return true
   }
 
-  function notifyComplete(previousPhase, mode) {
+  function playChime() {
+    if (!root.ready || !root.state.settings.notify) return
+    Quickshell.execDetached([root.soundPlayer, "--volume=0.8", "/usr/share/sounds/freedesktop/stereo/complete.oga"])
+  }
+
+  function notifyComplete(previousPhase, mode, skipChime) {
     var title = ""
     var body = ""
     if (mode === "study") {
@@ -750,7 +808,7 @@ Item {
       body = strings.t("notification.breakBody")
     }
     sendNotification(title, body)
-    playChime()
+    if (skipChime !== true) playChime()
   }
 
   function notifyStudyFinished() {

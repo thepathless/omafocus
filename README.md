@@ -67,6 +67,15 @@ working without either.
   until you start it again. Volume changes (local loops and custom streams)
   are applied through mpv's IPC socket so playback keeps running smoothly
   without restarting the sound while dragging or pressing volume controls.
+- **Interface cue sounds** - four tiny bundled CC0 Ogg cues, independent of
+  ambient music: a crisp chime when Total Timer starts from idle (`Glass`), a
+  warm chord when Pomodoro focus starts (`Chord`), a soft confirmation when a
+  task is ticked done in Tasks or the commitment console (`Polite`), and a calm
+  tone when a Pomodoro break begins (`Calm`). Pause/resume does not chirp.
+  Settings has an **Interface cues** on/off toggle and **Cue volume** slider;
+  Pomodoro focus completion plays the break-start cue instead of the old
+  completion chime so there is never a double sound. Sources and CC0 license are
+  in [`SOUNDS_ATTRIBUTION.md`](SOUNDS_ATTRIBUTION.md).
 - **Real cava-style equalizer** - a centered, mirrored 24-band audio spectrum
   (48 bars) sits inside the Timer ring and in the commitment hero. It reacts to
   the actual audio output while sounds are playing (captured from PipeWire/Pulse

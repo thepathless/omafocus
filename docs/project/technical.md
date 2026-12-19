@@ -18,7 +18,7 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
 
 | File | Role |
 | --- | --- |
-| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.4.4. |
+| `manifest.json` | Kinds `service`, `bar-widget`, `overlay`; entry points; `keepLoaded: true`; version 0.5.0. |
 | `Service.qml` | State owner: loads/migrates/saves via `omafocus-state`, tick/actions, notifications/chime, appearance/stream/delete/audio-failure actions, Liquid Glass palette/token derivation, child controllers (including `JournalController`), `journal` accessor and `flushJournal()`. |
 | `Theme.js` | Neutral presentation palette for Liquid Glass (dark/light `#f5f5f7` / `#1d1d1f` foreground, neutral glass base/panel/rim fills and alphas) and `Liberation Sans` UI font choice. No accent/status colors; those stay on Omarchy theme roles. No state or I/O. |
 | `Model.js` | Pure schema v2 model, v1 migration, timer segments, day split credit, stats, year mini-month data, tasks, habits, settings, custom YouTube stream validation, hidden sounds, appearance, plain-text helper. |
@@ -178,6 +178,22 @@ Marketplace ID collision: `omafocus`, `jvb.omafocus` and
     empty custom accent instead of false selection; Tasks/Habits row clicks
     keep inline edit focus; abandoned sessions show their label; singular
     `1 session` label.
+- **Interface cues (0.5.0):** `sounds/cues/{focus-start,pomodoro-start,task-done,break-start}.ogg`
+  are bundled CC0 mono 44.1 kHz OGGs from `akx/Notifications`, gain-normalized to
+  about -20 LUFS. `settings.cueSounds` (default true) and `settings.cueVolume`
+  (default 50, clamped 0–100) are normalized in `Model` with
+  `setCueSounds`/`setCueVolume`. `Service.playCue(name)` uses the same
+  `/usr/bin/pw-play` path as `playChime` (no new package, no runtime network)
+  and maps `timerStart`→`focus-start.ogg` on Total Timer idle→running,
+  `pomodoroStart`→`pomodoro-start.ogg` on Pomodoro focus idle→running or
+  auto-started focus after a break, `taskDone`→`task-done.ogg` on an undone→done
+  task toggle (Tasks and lock console), and `breakStart`→`break-start.ogg` on
+  entering a Pomodoro break (timer completion, skip, early committed finish).
+  Pause/resume is silent. When a cue is played for a Pomodoro transition the old
+  notification chime is skipped for that event (falling back to the chime when
+  cues are disabled or volume is 0); study/break-idle completions keep the old
+  chime. Settings exposes an **Interface cues** toggle + **Cue volume** slider
+  independently of ambient audio.
 - **Other view keys and scrolling:** `RoomView` M/R/C/1-3; `StatsView` tabs/months/year Enter with Up/Down only on Month and `yearMonths` mini heatmaps; `SoundsView` row-aware arrows, Shift+arrows/±, Enter, Del, A, M master, S stop-all, R restore; `TasksView`/`HabitsView` arrows, Enter, E, N, Delete only (not Backspace), S subtask, Left/Right collapse/expand; `SettingsView` wheel/arrow scroll, Tab-focusable buttons, `activeFocusOnTab` inputs, select-all on focus, `ensureFocusVisible()` auto-scroll, validated custom accent/domain drafts and NumberField/ValueSlider keyboard support. Non-focusable clicks call `focusRoom()`; add/save actions defer `returnFocus` with `Qt.callLater`; task/habit edit selects the existing value so typing replaces instead of appending. Every vertical `Flickable` uses Omarchy `WheelScroll` (`Style.touchpadScrollFactor`, 3×) with deliberate step heights; volume drags have separate MouseAreas so wheel over cards only scrolls.
 - **Liquid Glass feedback fixes (0.4.2):** `GlassSheen` no longer draws Bezier
   rim strokes (the unwanted top-right scribble art); it keeps only specular
